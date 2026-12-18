@@ -9,7 +9,9 @@ on:
 
 jobs:
   pytest:
-    runs-on: ubuntu-latest
+    # Python 3.9 (the oldest Python of a supported QGIS) is no longer built
+    # for the newest Ubuntu image, so the tests run on Ubuntu 22.04.
+    runs-on: ubuntu-22.04
     strategy:
       fail-fast: false
       matrix:
