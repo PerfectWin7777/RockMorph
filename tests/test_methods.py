@@ -181,3 +181,16 @@ def test_shared_schemes_and_rasters_are_grouped():
     assert text.startswith("All analyses used the digital elevation model “bafia_utm” (30 m, EPSG:32632); "
                            "they also read the flow-accumulation raster “bafia_fac” (30 m, EPSG:32632).")
     assert "In: Doehring, D.O. (Ed.), Geomorphology in Arid Regions." in REFERENCES["bull1977"].text()
+
+
+def test_monte_carlo_sentence_and_reference():
+    plain = methods_text([fluvial_entry()])
+    assert "Monte Carlo" not in plain
+    entry = fluvial_entry(uncertainty_draws=500, elevation_error_m=2.5, correlation_length_m=120.0,
+                          uncertainty_seed=3)
+    text = methods_text([entry])
+    assert "500 Monte Carlo draws" in text and "2.5 m" in text and "120 m" in text
+    assert "(Hunter and Goodchild, 1997)" in text and "seed 3" in text
+    assert any("Hunter" in r.text() for r in reference_list([entry]))
+    independent = methods_text([fluvial_entry(uncertainty_draws=100, correlation_length_m=0.0)])
+    assert "independent from one point to the next" in independent

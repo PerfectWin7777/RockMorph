@@ -437,6 +437,52 @@ class FluvialPanel(BasePanel):
         ))
         param_layout.addRow(tr("Smoothing:"), self.smooth_spin)
 
+        # Monte Carlo uncertainty under DEM error (GSV-Studio Rivers studio):
+        # draws, σ of the vertical error and its correlation length.
+        mc_row = QWidget()
+        mc_layout = QHBoxLayout(mc_row)
+        mc_layout.setContentsMargins(0, 0, 0, 0)
+        mc_layout.setSpacing(6)
+        self.mc_draws_spin = QSpinBox()
+        self.mc_draws_spin.setRange(0, 5000)
+        self.mc_draws_spin.setSingleStep(100)
+        self.mc_draws_spin.setValue(0)
+        self.mc_draws_spin.setSpecialValueText(tr("off"))
+        self.mc_draws_spin.setSuffix(tr(" draws"))
+        self.mc_draws_spin.setToolTip(tr(
+            "<b>Monte Carlo uncertainty:</b><br>"
+            "Each draw adds a Gaussian vertical error to the river profile, "
+            "correlated along the channel, and repeats the χ–z analysis. Gives "
+            "the 95 % interval of every segment k_sn and of the best θ, and the "
+            "share of draws that find each knickpoint. 0 = off; 500 draws is a "
+            "good start."))
+        self.mc_sigma_spin = QDoubleSpinBox()
+        self.mc_sigma_spin.setRange(0.0, 50.0)
+        self.mc_sigma_spin.setDecimals(1)
+        self.mc_sigma_spin.setValue(2.0)
+        self.mc_sigma_spin.setPrefix("σ ")
+        self.mc_sigma_spin.setSuffix(" m")
+        self.mc_sigma_spin.setToolTip(tr(
+            "Standard deviation of the vertical DEM error (m). Set it from the "
+            "accuracy published for your DEM."))
+        self.mc_length_spin = QDoubleSpinBox()
+        self.mc_length_spin.setRange(0.0, 10000.0)
+        self.mc_length_spin.setDecimals(0)
+        self.mc_length_spin.setValue(0.0)
+        self.mc_length_spin.setPrefix("L ")
+        self.mc_length_spin.setSuffix(" m")
+        self.mc_length_spin.setToolTip(tr(
+            "Correlation length of the error along the channel (m): two points "
+            "Δd apart have correlation exp(−Δd / L). 0 = independent errors."))
+        for spin in (self.mc_sigma_spin, self.mc_length_spin):
+            spin.setEnabled(False)
+        self.mc_draws_spin.valueChanged.connect(
+            lambda n: [w.setEnabled(n > 0) for w in (self.mc_sigma_spin, self.mc_length_spin)])
+        mc_layout.addWidget(self.mc_draws_spin, stretch=1)
+        mc_layout.addWidget(self.mc_sigma_spin, stretch=1)
+        mc_layout.addWidget(self.mc_length_spin, stretch=1)
+        param_layout.addRow(tr("Uncertainty:"), mc_row)
+
         root.addWidget(param_group)
 
         # ── Compute ───────────────────────────────────────────────────
@@ -728,9 +774,14 @@ class FluvialPanel(BasePanel):
             r["theta_ref"]   = theta_ref
 
             # Knickpoints keep their position; their χ follows the new θ.
+            # Their Monte Carlo support and the segment intervals belong to
+            # the θ of the computation, so they are dropped (the new segments
+            # carry none); the best-θ interval does not depend on θ ref.
             knickpoints = r.get("knickpoints", [])
             for kp in knickpoints:
                 kp["chi"] = round(float(chi[kp["idx"]]), 4)
+                for key in ("support", "dist_lo95", "dist_hi95"):
+                    kp.pop(key, None)
             r["ksn_segments"] = self._engine._compute_ksn_segments(
                 chi, elev, slope, area, theta_ref, knickpoints, ksn_method, a0
             )
@@ -776,6 +827,10 @@ class FluvialPanel(BasePanel):
             "ksn_method":    self.ksn_method_combo.currentData(),
             "chi_network":   self.network_check.isChecked(),
             "network_threshold_km2": self.network_threshold_spin.value(),
+            "uncertainty_draws":     self.mc_draws_spin.value(),
+            "elevation_error_m":     self.mc_sigma_spin.value(),
+            "correlation_length_m":  self.mc_length_spin.value(),
+            "uncertainty_seed":      0,
         }
 
         self.compute_btn.setEnabled(False)
@@ -1092,6 +1147,10 @@ class FluvialPanel(BasePanel):
                 del r_clean["geom"] # delete geometry to reduce payload size
             # The chart only needs χ, z and the tree of the DEM network; the
             # areas and steps stay in Python for the θ slider.
+            # The plot needs the Monte Carlo summary, not every draw.
+            if r_clean.get("uncertainty"):
+                r_clean["uncertainty"] = {key: value for key, value in r_clean["uncertainty"].items()
+                                          if key not in ("theta_best_draws", "knickpoint_frequency")}
             network = r_clean.pop("chi_network", None)
             if (network and network.get("n_cells") and self._view_mode == "chi"
                     and self.chk_network_chi.isChecked()):
@@ -1281,10 +1340,14 @@ class FluvialPanel(BasePanel):
                 "chi":     kp["chi"],
                 "dist_m":  kp["dist_m"],
                 "elev_m":  kp["elev_m"],
+                "support": kp.get("support"),
+                "dist_lo95": kp.get("dist_lo95"),
+                "dist_hi95": kp.get("dist_hi95"),
             }
             for kp in knickpoints
         ]
-        self._exporter.save_csv(rows, ["basin", "chi", "dist_m", "elev_m"], path)
+        self._exporter.save_csv(rows, ["basin", "chi", "dist_m", "elev_m", "support",
+                                       "dist_lo95", "dist_hi95"], path)
 
     # ------------------------------------------------------------------
     # BasePanel abstract methods
@@ -1337,7 +1400,8 @@ class FluvialPanel(BasePanel):
     def _csv_headers(self) -> list:
         return ["label", "fid", "sl_index max", "slk_index (normalized) max", "chi_max",
                 "ksn_mean", "ksn_max", "theta_local",
-                "theta_ref", "n_knickpoints", "length_km"]
+                "theta_ref", "theta_best", "theta_best_lo95", "theta_best_hi95",
+                "n_knickpoints", "length_km"]
 
     def _build_csv_rows(self) -> list:
         return [
@@ -1351,6 +1415,9 @@ class FluvialPanel(BasePanel):
                 "ksn_max":       r["ksn_max"],
                 "theta_local":   r["theta_local"],
                 "theta_ref":     r["theta_ref"],
+                "theta_best":    r.get("theta_best"),
+                "theta_best_lo95": (r.get("uncertainty") or {}).get("theta_best_low"),
+                "theta_best_hi95": (r.get("uncertainty") or {}).get("theta_best_high"),
                 "n_knickpoints": len(r.get("knickpoints", [])),
                 "length_km":     r["length_km"],
             }
@@ -1411,6 +1478,8 @@ class FluvialPanel(BasePanel):
         f_reach = QgsFields()
         f_reach.append(QgsField("basin", QVariant.String))
         f_reach.append(QgsField("ksn", QVariant.Double))
+        f_reach.append(QgsField("ksn_lo95", QVariant.Double))
+        f_reach.append(QgsField("ksn_hi95", QVariant.Double))
         f_reach.append(QgsField("theta_local", QVariant.Double))
         f_reach.append(QgsField("Elevation_drop_m", QVariant.Double))
         f_reach.append(QgsField("Elevation_start_m", QVariant.Double)) 
@@ -1434,7 +1503,8 @@ class FluvialPanel(BasePanel):
                 z_start = r["elevations"][seg["idx_start"]]
                 z_drop  = abs(z_start - r["elevations"][seg["idx_end"]])
                 length_m = abs(d_end - d_start)
-                feat.setAttributes([r["label"], seg["ksn"], seg["theta_local"], z_drop, z_start, length_m])
+                feat.setAttributes([r["label"], seg["ksn"], seg.get("ksn_low"), seg.get("ksn_high"),
+                                    seg["theta_local"], z_drop, z_start, length_m])
                 feats_reach.append(feat)
         layers_dict["ksn_segments"] = {"fields": f_reach, "features": feats_reach, "crs": crs, "geom_type": QgsWkbTypes.LineString}
 
@@ -1446,6 +1516,9 @@ class FluvialPanel(BasePanel):
         f_knk.append(QgsField("Elevation_m", QVariant.Double))
         f_knk.append(QgsField("distance_m", QVariant.Double))
         f_knk.append(QgsField("chi", QVariant.Double))
+        f_knk.append(QgsField("support", QVariant.Double))
+        f_knk.append(QgsField("dist_lo95", QVariant.Double))
+        f_knk.append(QgsField("dist_hi95", QVariant.Double))
 
         feats_knk = []
         for r in self._results:
@@ -1456,7 +1529,8 @@ class FluvialPanel(BasePanel):
                 pt_geom = geom.interpolate(to_crs(kp["dist_m"]))
                 feat = QgsFeature(f_knk)
                 feat.setGeometry(pt_geom)
-                feat.setAttributes([r["label"], kp["elev_m"], kp["dist_m"], kp["chi"]])
+                feat.setAttributes([r["label"], kp["elev_m"], kp["dist_m"], kp["chi"], kp.get("support"),
+                                    kp.get("dist_lo95"), kp.get("dist_hi95")])
                 feats_knk.append(feat)
         layers_dict["knickpoints"] = {"fields": f_knk, "features": feats_knk, "crs": crs, "geom_type": QgsWkbTypes.Point}
 

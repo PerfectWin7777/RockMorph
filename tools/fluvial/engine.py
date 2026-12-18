@@ -153,6 +153,7 @@ from ...core.hydro import (
     sample_river_hydraulics,
     sample_river_native_pixels
 )
+from ...core.indices.uncertainty import river_uncertainty
 from ...core.indices.profiles import (
     best_concavity, chi_coordinate, linear_fit, segment_breakpoints, sl_reaches,
 )
@@ -275,6 +276,25 @@ class FluvialEngine(BaseEngine):
         channel-initiation area where it changes regime (Montgomery &
         Dietrich 1988), to justify this threshold.
 
+    uncertainty_draws : int (default: 0)
+        Monte Carlo draws of the DEM error (0 = no uncertainty). Each draw
+        adds to the profile a Gaussian vertical error of σ =
+        ``elevation_error_m`` correlated along the channel over
+        ``correlation_length_m`` (Hunter & Goodchild 1997) and repeats the
+        χ–z analysis: 95 % intervals of every segment k_sn, the share of
+        draws that find each knickpoint, and the interval of the best θ
+        (``result["uncertainty"]``).
+
+    elevation_error_m : float (default: 2.0)
+        σ of the vertical DEM error (m); set it from the DEM's accuracy.
+
+    correlation_length_m : float (default: 0.0)
+        Correlation length of that error along the channel (m); 0 gives
+        independent errors from pixel to pixel.
+
+    uncertainty_seed : int (default: 0)
+        Seed of the draws (same settings and seed, same intervals).
+
     progress_callback : callable | None
         Optional progress function: progress_cb(percent, message).
         Allows UIs to display real-time computation status.
@@ -348,7 +368,12 @@ class FluvialEngine(BaseEngine):
         smooth_win   = kwargs.get("smooth",         0)
         progress_cb  = kwargs.get("progress_callback")
         ksn_method       = kwargs.get("ksn_method", "chi_slope")
-
+        uncertainty  = {
+            "draws":              int(kwargs.get("uncertainty_draws", 0) or 0),
+            "elevation_error":    float(kwargs.get("elevation_error_m", 2.0)),
+            "correlation_length": float(kwargs.get("correlation_length_m", 0.0)),
+            "seed":               int(kwargs.get("uncertainty_seed", 0)),
+        }
 
         results  = []
         skipped  = []
@@ -432,8 +457,8 @@ class FluvialEngine(BaseEngine):
                     a0           = a0,
                     n_knick      = n_knick,
                     smooth_win   = smooth_win,
-                    ksn_method       = ksn_method,
-
+                    ksn_method   = ksn_method,
+                    uncertainty  = uncertainty,
                 )
                 results.append(metrics)
 
@@ -490,6 +515,7 @@ class FluvialEngine(BaseEngine):
         n_knick:     int,
         smooth_win:  int,
         ksn_method:  str = "chi_slope",
+        uncertainty: dict = None,
     ) -> dict:
         """
         Computes all geomorphologic metrics for a single river basin.
@@ -532,6 +558,11 @@ class FluvialEngine(BaseEngine):
 
         ksn_method : str
             Segmented k_sn calculation method ("chi_slope" or "regression").
+
+        uncertainty : dict | None
+            Monte Carlo settings {"draws", "elevation_error" (m),
+            "correlation_length" (m), "seed"}; no draws when None or
+            draws = 0. See ``core.indices.uncertainty.river_uncertainty``.
 
         COMPUTATION SEQUENCE
         ====================
@@ -705,6 +736,10 @@ class FluvialEngine(BaseEngine):
         # ── SL and SLk ───────────────────────────────────────────────
         sl, slk = self._compute_sl_slk(dist, elev, total_length_m)
 
+        # Raw profile kept for the Monte Carlo draws, which add the DEM
+        # error BEFORE the same smoothing as the base analysis.
+        raw_elev = elev.copy()
+
         # Optional smoothing on elevation only but after 
         if smooth_win > 2:
             elev = smooth_data(elev, smooth_win)
@@ -732,6 +767,12 @@ class FluvialEngine(BaseEngine):
 
         # ── Equilibrium profile (Hack 1973 / Mvondo Owono 2010) ──────
         equil = self._compute_equilibrium_hack(dist, elev)
+
+        # ── Monte Carlo uncertainty under DEM error (optional) ───────
+        mc = self._compute_uncertainty(
+            dist, raw_elev, area, theta_ref, a0, n_knick, smooth_win,
+            knickpoints, ksn_segments, uncertainty,
+        )
 
 
         # Every array stays ordered source → outlet, so the i-th values of
@@ -792,6 +833,86 @@ class FluvialEngine(BaseEngine):
             "theta_best_r2": round(best["r2"], 4) if best["r2"] is not None else None,
             "theta_scan":    best["scan"],
             "theta_best_at_bound": best["at_bound"],
+            # Monte Carlo intervals (None when no draws were asked for).
+            "uncertainty":   mc,
+        }
+
+    # ------------------------------------------------------------------
+    # Monte Carlo uncertainty
+    # ------------------------------------------------------------------
+
+    def _compute_uncertainty(
+        self,
+        dist:        np.ndarray,
+        raw_elev:    np.ndarray,
+        area:        np.ndarray,
+        theta_ref:   float,
+        a0:          float,
+        n_knick:     int,
+        smooth_win:  int,
+        knickpoints: list,
+        ksn_segments: list,
+        settings:    dict,
+    ):
+        """
+        95 % intervals of the segment k_sn, knickpoints and best θ under
+        DEM error (``core.indices.uncertainty.river_uncertainty``).
+
+        Every draw adds a correlated vertical error to the raw profile,
+        applies the same smoothing as the base analysis, and repeats the
+        χ–z analysis on the SAME segment bounds, so the intervals belong to
+        the segments drawn on the χ-plot. The segment k_sn interval is the
+        χ–z slope (chi_slope method) whatever ``ksn_method`` is.
+
+        Writes ``ksn_low``, ``ksn_median_mc``, ``ksn_high`` into each
+        segment, and into each knickpoint ``support`` (share of draws that
+        find it) and ``dist_lo95`` / ``dist_hi95`` (95 % interval of the
+        distance from the source of the nearest break in the draws). Returns the summary dict, or None when no draws were
+        asked for.
+        """
+        if not settings or settings.get("draws", 0) <= 0:
+            return None
+        smoother = (lambda z: smooth_data(z, smooth_win)) if smooth_win > 2 else None
+        bounds = [(int(s["idx_start"]), int(s["idx_end"])) for s in ksn_segments]
+        result = river_uncertainty(
+            dist, raw_elev, area,
+            theta_ref=theta_ref, a0=a0,
+            segments=bounds or None,
+            reference_knickpoints=[int(kp["idx"]) for kp in knickpoints],
+            max_knickpoints=n_knick, min_segment_points=MIN_SEGMENT_PTS,
+            draws=settings["draws"],
+            elevation_error=settings.get("elevation_error", 2.0),
+            correlation_length=settings.get("correlation_length", 0.0),
+            seed=settings.get("seed", 0),
+            smoother=smoother,
+        )
+        rounded = lambda v: round(v, 2) if np.isfinite(v) else None
+        if bounds:
+            for segment, interval in zip(ksn_segments, result["segment_ksn"]):
+                segment["ksn_low"] = rounded(interval["low"])
+                segment["ksn_median_mc"] = rounded(interval["median"])
+                segment["ksn_high"] = rounded(interval["high"])
+        for kp, support, position in zip(knickpoints, result["knickpoint_support"],
+                                         result["knickpoint_position"]):
+            kp["support"] = round(float(support), 3)
+            kp["dist_lo95"] = round(position["low"], 1) if np.isfinite(position["low"]) else None
+            kp["dist_hi95"] = round(position["high"], 1) if np.isfinite(position["high"]) else None
+        theta = result["theta_best"]
+        return {
+            "draws":              result["draws"],
+            "elevation_error":    result["elevation_error"],
+            "correlation_length": result["correlation_length"],
+            "seed":               result["seed"],
+            "theta_ref":          theta_ref,
+            "support_window":     result["support_window"],
+            "theta_best_low":     rounded(theta["low"]),
+            "theta_best_median":  rounded(theta["median"]),
+            "theta_best_high":    rounded(theta["high"]),
+            "theta_best_draws":   result["theta_best_draws"],
+            "knickpoint_frequency": [round(v, 4) for v in result["knickpoint_frequency"]],
+            # Whole-channel k_sn interval when there is no segment.
+            "channel_ksn": None if bounds else {
+                key: rounded(result["segment_ksn"][0][key]) for key in ("low", "median", "high")},
         }
 
     # ------------------------------------------------------------------

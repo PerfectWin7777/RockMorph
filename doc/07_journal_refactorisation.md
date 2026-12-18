@@ -727,7 +727,25 @@ The window *Methods, recipe and references…* (plugin menu and tool switcher) f
 
 **Bafia check.** Morphometric indices, Iat and river profiles through Processing, then a swath through a panel worker: four runs logged, paragraph, references, BibTeX and recipe written; the recipe holds the DEM record (`bafia_utm`, 30 m, EPSG:32632, 1660 × 1480) and the swath settings (1500 m, 300 stations, 50 samples).
 
-**Tests.** `tests/test_methods.py` (13 tests, no QGIS): JSON-safe values, recipe round trip, paragraph content, one sentence per distinct run, citation order, catalogue matching (DOIs with brackets and semicolons), grouping of shared schemes, BibTeX keys, fields and duplicates. `tests/qgis/test_processing_provider.py`: the Iat run is logged with origin *processing* and `exportmethods` writes the three files and clears the log.
+**Tests.** `tests/test_methods.py` (13 tests, now 14 with the Monte Carlo sentence; no QGIS): JSON-safe values, recipe round trip, paragraph content, one sentence per distinct run, citation order, catalogue matching (DOIs with brackets and semicolons), grouping of shared schemes, BibTeX keys, fields and duplicates. `tests/qgis/test_processing_provider.py`: the Iat run is logged with origin *processing* and `exportmethods` writes the three files and clears the log.
+
+### Monte Carlo uncertainty of river profiles
+
+**What.** `core/indices/uncertainty.py` (pure NumPy, ported from GSV-Studio `engine/gsv-profiles/src/uncertainty.rs`). Each draw adds to the raw trunk profile a Gaussian vertical error of σ, correlated along the channel by a first-order autoregressive process (correlation exp(−Δd / L) between points Δd apart, variance σ² everywhere; Hunter & Goodchild 1997, doi:10.1111/j.1538-4632.1997.tb00944.x), applies the same smoothing as the base analysis, and repeats:
+
+- the k_sn of every segment of the base analysis, on the same index bounds (least-squares slope of z on χ × A0^θ, i.e. the chi_slope method whatever the k_sn method chosen);
+- the knickpoint search (`segment_breakpoints`, same maximum and minimum segment length);
+- the best concavity over θ = 0.10 … 0.90 by 0.01. Since the R² of an OLS line is the squared correlation of χ and z, and χ does not depend on elevation, all draws and all θ come from two matrix products (`concavity_r2`, checked against `best_concavity`).
+
+The 2.5, 50 and 97.5 percentiles give the 95 % intervals. Each base knickpoint gets its *support* (share of draws with a break within half the minimum segment length, 4 points) and the 95 % interval of the position of the nearest break of each draw. One NumPy generator, seeded, draws every error.
+
+**Where.** Fluvial engine (`uncertainty_draws`, `elevation_error_m`, `correlation_length_m`, `uncertainty_seed`; off by default), Fluvial panel (*Uncertainty* row: draws, σ, L), chi-plot (vertical 95 % bar at the middle of each k_sn segment, interval in the label, support and position interval in the knickpoint tooltip, interval of the best θ in the status bar), CSV and GeoPackage exports, `rockmorph:riverprofiles` (four `MC_*` parameters, `theta_lo95` / `theta_hi95`, knickpoint `support`, `pos_lo95`, `pos_hi95`, and a new *ksn segments* line output with `ksn_lo95` / `ksn_hi95`), and one sentence of the Methods paragraph citing Hunter & Goodchild (1997). Moving the θ slider drops the segment intervals and knickpoint supports, which belong to the θ of the computation; the best-θ interval does not depend on θref and stays.
+
+**Departures from GSV-Studio.** GSV also gives a pointwise k_sn band along the channel from its conditioned profile; RockMorph's continuous k_sn is S·A^θ from pixel slopes, whose band would only show pixel noise, so it is left out. GSV draws in parallel with one generator per draw; here one vectorised generator, so the draws are reproducible for a given seed and draw count. The knickpoint position interval is new.
+
+**Bafia check** (Copernicus 30 m, 500 draws, σ = 2 m, L = 90 m, seed 1; 11 s for 4 basins through Processing). Segment k_sn intervals are narrow (e.g. Basin_1: 5.09 [4.82–5.41], 19.89 [19.31–20.42]); best θ 0.19 [0.18–0.19], 0.20 [0.17–0.23], 0.45 [0.44–0.45], 0.30 [0.29–0.31]. Knickpoints differ widely: Basin_3 at 17.3 km is found in 100 % of draws (position 17.24–17.43 km) and at 9.1 km in 88 %, whereas the three knickpoints of Basin_4 are found in 23–36 % of draws only, with positions spread over several kilometres: they should not be interpreted.
+
+**Tests.** `tests/indices/test_uncertainty.py` (11 tests): error spread and lag-1 correlation exp(−Δd / L) of the AR(1) process; quantiles ignoring NaN; vectorised best θ equal to `best_concavity`; without error every draw equals the analytic two-segment profile; with error the interval contains the true k_sn and widens more than twice from σ = 1 to 4 m; same seed, same result; the smoother is applied; a strong break is found with support > 0.9 and a position interval around it. `tests/test_methods.py`: the Monte Carlo sentence and the Hunter & Goodchild reference.
 
 ## 7. Points to decide
 

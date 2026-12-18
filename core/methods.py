@@ -163,6 +163,10 @@ REFERENCES: Dict[str, Reference] = {
         ("Perron, J.T.", "Royden, L."), "2013",
         "An integral approach to bedrock river profile analysis",
         "Earth Surface Processes and Landforms", "38", "570–576", "10.1002/esp.3302"),
+    "hunter1997": Reference(
+        ("Hunter, G.J.", "Goodchild, M.F."), "1997",
+        "Modeling the uncertainty of slope and aspect estimates derived from spatial databases",
+        "Geographical Analysis", "29", "35–49", "10.1111/j.1538-4632.1997.tb00944.x"),
     "mudd2014": Reference(
         ("Mudd, S.M.", "Attal, M.", "Milodowski, D.T.", "Grieve, S.W.D.", "Valters, D.A."), "2014",
         "A statistical framework to quantify spatial variation in channel gradients using "
@@ -354,6 +358,21 @@ def _fluvial(entry: RunEntry) -> Tuple[str, List[Reference]]:
              "this scaling begins was reported as a proposed channel-initiation area "
              f"{_cite(R['montgomery1993'])}.")
     refs += [R["flint1974"], R["montgomery1993"]]
+    draws = int(p.get("uncertainty_draws") or 0)
+    if draws > 0:
+        length = float(p.get("correlation_length_m") or 0.0)
+        correlation = (f"correlated along the channel with a correlation length of {_number(length)} m"
+                       if length > 0 else "independent from one point to the next")
+        text += (f" Uncertainties were estimated with {draws} Monte Carlo draws: each draw added to the "
+                 "trunk profile a Gaussian vertical DEM error of standard deviation "
+                 f"{_number(p.get('elevation_error_m', 2.0))} m, {correlation} "
+                 f"{_cite(R['hunter1997'])}, and repeated the χ–elevation analysis on the same segments; "
+                 "the 2.5 and 97.5 percentiles of the draws give 95 % intervals of each segment ksn "
+                 "and of the best concavity, and each knickpoint is reported with the share of draws "
+                 "that place a break within 4 points of it (half the minimum segment length) and with the 95 % "
+                 "interval of the position of the nearest break (random seed "
+                 f"{int(p.get('uncertainty_seed') or 0)}).")
+        refs.append(R["hunter1997"])
     return text, refs
 
 

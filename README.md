@@ -183,7 +183,7 @@ so they run in batch, inside a graphical model or from the Python console:
 |---|---|
 | `rockmorph:morphometricindices` | basins with the chosen indices, their class and score |
 | `rockmorph:iat` | Iat of El Hamdouni et al. (2008) from the index fields, with each component score |
-| `rockmorph:riverprofiles` | main river per basin (θ, ksn, SL, slope–area law) and its knickpoints |
+| `rockmorph:riverprofiles` | main river per basin (θ, ksn, SL, slope–area law), its knickpoints and ksn segments, with optional Monte Carlo 95 % intervals |
 | `rockmorph:swathprofile` | one point per station (min, max, mean, quartiles, relief, HI, THi, THi*) and the projected streams and points |
 | `rockmorph:exportmethods` | the Methods paragraph, references, BibTeX and JSON recipe of the runs of the session |
 
@@ -193,6 +193,16 @@ indices = processing.run("rockmorph:morphometricindices", {
     "DEM": "dem.tif", "BASINS": "basins.gpkg", "PRESET": 0, "OUTPUT": "indices.gpkg"})
 processing.run("rockmorph:iat", {"INPUT": indices["OUTPUT"], "OUTPUT": "iat.gpkg"})
 ```
+
+### Uncertainty of river profiles (Monte Carlo)
+
+In the Fluvial Toolbox (*Uncertainty* row) and in `rockmorph:riverprofiles` (`MC_DRAWS` > 0), every
+draw adds to the trunk profile a Gaussian vertical DEM error of σ, correlated along the channel
+over a length L (Hunter & Goodchild, 1997), and repeats the χ–elevation analysis. RockMorph then
+reports the **95 % interval of every segment ksn** (error bars on the χ-plot, `ksn_lo95` /
+`ksn_hi95`), of the **best concavity**, and for every knickpoint the **share of draws that find it**
+and the 95 % interval of its position. A fixed seed makes the intervals reproducible. Set σ from
+the published accuracy of your DEM.
 
 ### Methods paragraph, recipe and BibTeX for a paper
 
@@ -219,7 +229,8 @@ Every index and algorithm documents its source in the code and in the tool toolt
   Iwahashi & Pike (2007); Jasiewicz & Stepinski (2013).
 - **Hydrology** — Barnes et al. (2014) Priority-Flood; Wang & Liu (2006); O'Callaghan & Mark (1984);
   Freeman (1991); Tarboton (1997); Rennó et al. (2008); Strahler (1952); Shreve (1966).
-- **Rivers** — Hack (1973); Perron & Royden (2013); Kirby & Whipple (2001, 2012); Wobus et al. (2006).
+- **Rivers** — Hack (1973); Perron & Royden (2013); Kirby & Whipple (2001, 2012); Wobus et al. (2006);
+  Hunter & Goodchild (1997) for the correlated DEM error of the Monte Carlo draws.
 - **Tectonic geomorphology** — Bull & McFadden (1977); Cox (1994); El Hamdouni et al. (2008);
   Saaty (1980); Pérez-Peña et al. (2010).
 - **Structural geology** — Ragan (2009).
@@ -253,6 +264,7 @@ core/      raster I/O, hydrology, sampling, pure index and terrain libraries
 tools/     one folder per tool: engine.py (computation) + panel.py (interface)
 processing_provider/  the same engines as Processing algorithms (batch, modeler)
 core/run_log.py, core/methods.py  run log, Methods paragraph, references and BibTeX
+core/indices/uncertainty.py       Monte Carlo uncertainty of river profiles
 web/       chart and 3D pages (Plotly, three.js)
 widgets/   reusable widgets (results window, output selectors, colour ramps)
 docs/      help pages opened by the ? button

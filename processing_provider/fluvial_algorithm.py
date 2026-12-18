@@ -2,8 +2,9 @@
 processing_provider/fluvial_algorithm.py
 
 "River profiles: chi, ksn, knickpoints and slope–area": the Fluvial Toolbox
-for every basin, written as a line layer (one main river per basin) and a
-point layer of knickpoints.
+for every basin, written as a line layer (one main river per basin), a
+point layer of knickpoints and a line layer of k_sn segments, with optional
+Monte Carlo intervals under DEM error.
 
 Authors: RockMorph contributors / Tony
 """
@@ -18,6 +19,7 @@ from qgis.core import (  # type: ignore
     QgsFeatureSink,
     QgsField,
     QgsFields,
+    QgsGeometry,
     QgsProcessing,
     QgsProcessingException,
     QgsProcessingParameterEnum,
@@ -39,6 +41,7 @@ KSN_METHODS = (("chi_slope", "Integral (chi–elevation slope)"),
 
 RIVER_COLUMNS = (
     ("length_km", "length_km"), ("theta_best", "theta_best"), ("theta_r2", "theta_best_r2"),
+    ("theta_lo95", "theta_best_low"), ("theta_hi95", "theta_best_high"),
     ("ksn_mean", "ksn_mean"), ("ksn_max", "ksn_max"), ("sl_max", "sl_max"),
     ("slk_max", "slk_max"), ("chi_max", "chi_max"),
 )
@@ -61,6 +64,13 @@ def slope_area_values(slope_area: Optional[dict]) -> List[Optional[float]]:
             number_or_none(channel.get("r2")), number_or_none(slope_area.get("threshold_km2"))]
 
 
+def river_uncertainty_values(result: dict) -> dict:
+    """Best-θ interval of a river as flat keys (None without Monte Carlo)."""
+    mc = result.get("uncertainty") or {}
+    return {"theta_best_low": mc.get("theta_best_low"),
+            "theta_best_high": mc.get("theta_best_high")}
+
+
 class ChiProfilesAlgorithm(RockMorphAlgorithm):
     """Batch version of the Fluvial Toolbox."""
 
@@ -74,7 +84,12 @@ class ChiProfilesAlgorithm(RockMorphAlgorithm):
             "and the knickpoints (BIC). The slope–area relation of the whole basin (Flint, 1974) "
             "gives the channel concavity, steepness, fit R² and a proposed channel-initiation "
             "area; 'sa_clear' is 1 when the channel law is clear (R² ≥ 0.5). Flow accumulation "
-            "is computed with GRASS when no raster is given.")
+            "is computed with GRASS when no raster is given. With Monte Carlo draws > 0, every "
+            "draw adds a Gaussian vertical DEM error of σ, correlated along the channel over L "
+            "(Hunter & Goodchild, 1997), and repeats the χ–z analysis: 95 % intervals of each "
+            "segment ksn (ksn_lo95, ksn_hi95) and of the best θ, the share of draws that "
+            "find each knickpoint ('support') and the 95 % interval of its position "
+            "(pos_lo95, pos_hi95, metres from the source).")
 
     DEM = "DEM"
     BASINS = "BASINS"
@@ -86,8 +101,13 @@ class ChiProfilesAlgorithm(RockMorphAlgorithm):
     KNICKPOINTS = "N_KNICKPOINTS"
     KSN_METHOD = "KSN_METHOD"
     NETWORK_THRESHOLD = "NETWORK_THRESHOLD_KM2"
+    DRAWS = "MC_DRAWS"
+    SIGMA = "MC_ELEVATION_ERROR"
+    CORRELATION = "MC_CORRELATION_LENGTH"
+    SEED = "MC_SEED"
     OUTPUT = "OUTPUT"
     OUTPUT_KNICKPOINTS = "OUTPUT_KNICKPOINTS"
+    OUTPUT_SEGMENTS = "OUTPUT_SEGMENTS"
 
     def initAlgorithm(self, config=None) -> None:
         self.addParameter(QgsProcessingParameterRasterLayer(self.DEM, tr("DEM")))
@@ -115,10 +135,25 @@ class ChiProfilesAlgorithm(RockMorphAlgorithm):
         self.addParameter(QgsProcessingParameterNumber(
             self.NETWORK_THRESHOLD, tr("Channel network threshold for slope–area (km²)"),
             QgsProcessingParameterNumber.Double, defaultValue=1.0, minValue=0.0001))
+        self.addParameter(QgsProcessingParameterNumber(
+            self.DRAWS, tr("Monte Carlo draws (0 = no uncertainty)"),
+            QgsProcessingParameterNumber.Integer, defaultValue=0, minValue=0, maxValue=20000))
+        self.addParameter(QgsProcessingParameterNumber(
+            self.SIGMA, tr("DEM vertical error σ (m)"), QgsProcessingParameterNumber.Double,
+            defaultValue=2.0, minValue=0.0))
+        self.addParameter(QgsProcessingParameterNumber(
+            self.CORRELATION, tr("Error correlation length along the channel (m)"),
+            QgsProcessingParameterNumber.Double, defaultValue=0.0, minValue=0.0))
+        self.addParameter(QgsProcessingParameterNumber(
+            self.SEED, tr("Random seed"), QgsProcessingParameterNumber.Integer,
+            defaultValue=0, minValue=0))
         self.addParameter(QgsProcessingParameterFeatureSink(
             self.OUTPUT, tr("Main rivers"), QgsProcessing.TypeVectorLine))
         self.addParameter(QgsProcessingParameterFeatureSink(
             self.OUTPUT_KNICKPOINTS, tr("Knickpoints"), QgsProcessing.TypeVectorPoint))
+        self.addParameter(QgsProcessingParameterFeatureSink(
+            self.OUTPUT_SEGMENTS, tr("ksn segments"), QgsProcessing.TypeVectorLine,
+            optional=True, createByDefault=True))
 
     def processAlgorithm(self, parameters, context, feedback):
         dem = self.parameterAsRasterLayer(parameters, self.DEM, context)
@@ -135,7 +170,11 @@ class ChiProfilesAlgorithm(RockMorphAlgorithm):
             n_knickpoints=self.parameterAsInt(parameters, self.KNICKPOINTS, context),
             ksn_method=KSN_METHODS[self.parameterAsEnum(parameters, self.KSN_METHOD, context)][0],
             chi_network=True,
-            network_threshold_km2=self.parameterAsDouble(parameters, self.NETWORK_THRESHOLD, context))
+            network_threshold_km2=self.parameterAsDouble(parameters, self.NETWORK_THRESHOLD, context),
+            uncertainty_draws=self.parameterAsInt(parameters, self.DRAWS, context),
+            elevation_error_m=self.parameterAsDouble(parameters, self.SIGMA, context),
+            correlation_length_m=self.parameterAsDouble(parameters, self.CORRELATION, context),
+            uncertainty_seed=self.parameterAsInt(parameters, self.SEED, context))
         output = FluvialEngine().compute(progress_callback=self.progress_bridge(feedback, 0.0, 95.0),
                                          **settings)
         for message in output.get("warnings", []):
@@ -145,11 +184,15 @@ class ChiProfilesAlgorithm(RockMorphAlgorithm):
             raise QgsProcessingException(tr("No river could be analysed; see the warnings above."))
         RUN_LOG.add(capture_run("fluvial", settings, origin="processing",
                                 summary={"n_basins": len(results)}))
-        return {
+        outputs = {
             self.OUTPUT: self._write_rivers(parameters, context, results, streams.crs()),
             self.OUTPUT_KNICKPOINTS: self._write_knickpoints(parameters, context, results,
                                                              streams.crs()),
         }
+        segments = self._write_segments(parameters, context, results, streams.crs())
+        if segments is not None:
+            outputs[self.OUTPUT_SEGMENTS] = segments
+        return outputs
 
     def _write_rivers(self, parameters, context, results, crs):
         fields = QgsFields()
@@ -170,9 +213,11 @@ class ChiProfilesAlgorithm(RockMorphAlgorithm):
             feature.setGeometry(r["geom"])
             slope_area = r.get("slope_area")
             clear = None if not slope_area else int(bool(slope_area.get("fluvial_clear")))
+            values = dict(r)
+            values.update(river_uncertainty_values(r))
             feature.setAttributes(
                 [str(r["label"]), int(r["fid"])]
-                + [number_or_none(r.get(key)) for _, key in RIVER_COLUMNS]
+                + [number_or_none(values.get(key)) for _, key in RIVER_COLUMNS]
                 + [len(r.get("knickpoints", []))]
                 + slope_area_values(slope_area) + [clear])
             sink.addFeature(feature, QgsFeatureSink.FastInsert)
@@ -183,7 +228,9 @@ class ChiProfilesAlgorithm(RockMorphAlgorithm):
         fields = QgsFields()
         for name, kind in (("basin", QVariant.String), ("rank", QVariant.Int),
                            ("chi", QVariant.Double), ("dist_m", QVariant.Double),
-                           ("elev_m", QVariant.Double), ("rss_gain", QVariant.Double)):
+                           ("elev_m", QVariant.Double), ("rss_gain", QVariant.Double),
+                           ("support", QVariant.Double), ("pos_lo95", QVariant.Double),
+                           ("pos_hi95", QVariant.Double)):
             fields.append(QgsField(name, kind))
         sink, dest_id = self.parameterAsSink(parameters, self.OUTPUT_KNICKPOINTS, context, fields,
                                              QgsWkbTypes.Point, crs)
@@ -203,6 +250,41 @@ class ChiProfilesAlgorithm(RockMorphAlgorithm):
                 feature.setGeometry(geometry.interpolate(distance * factor))
                 feature.setAttributes([str(r["label"]), kp.get("rank"), number_or_none(kp.get("chi")),
                                        round(distance, 1), number_or_none(kp.get("elev_m")),
-                                       number_or_none(kp.get("rss_gain"))])
+                                       number_or_none(kp.get("rss_gain")),
+                                       number_or_none(kp.get("support")),
+                                       number_or_none(kp.get("dist_lo95")),
+                                       number_or_none(kp.get("dist_hi95"))])
+                sink.addFeature(feature, QgsFeatureSink.FastInsert)
+        return dest_id
+
+    def _write_segments(self, parameters, context, results, crs):
+        """k_sn segments between knickpoints, cut out of each main river."""
+        fields = QgsFields()
+        for name, kind in (("basin", QVariant.String), ("segment", QVariant.Int),
+                           ("ksn", QVariant.Double), ("ksn_lo95", QVariant.Double),
+                           ("ksn_hi95", QVariant.Double), ("m_chi", QVariant.Double),
+                           ("r2", QVariant.Double), ("start_m", QVariant.Double),
+                           ("end_m", QVariant.Double)):
+            fields.append(QgsField(name, kind))
+        sink, dest_id = self.parameterAsSink(parameters, self.OUTPUT_SEGMENTS, context, fields,
+                                             QgsWkbTypes.LineString, crs)
+        if sink is None:
+            return None
+        for r in results:
+            distances = r["distances_m"]
+            geometry = r["geom"]
+            total_m = float(distances[-1]) if len(distances) else 0.0
+            factor = geometry.length() / total_m if total_m > 0 else 1.0
+            for number, seg in enumerate(r.get("ksn_segments", []), start=1):
+                start = float(distances[seg["idx_start"]])
+                end = float(distances[seg["idx_end"]])
+                feature = QgsFeature(fields)
+                feature.setGeometry(QgsGeometry(
+                    geometry.constGet().curveSubstring(start * factor, end * factor)))
+                feature.setAttributes([
+                    str(r["label"]), number, number_or_none(seg.get("ksn")),
+                    number_or_none(seg.get("ksn_low")), number_or_none(seg.get("ksn_high")),
+                    number_or_none(seg.get("m_chi")), number_or_none(seg.get("r2")),
+                    round(start, 1), round(end, 1)])
                 sink.addFeature(feature, QgsFeatureSink.FastInsert)
         return dest_id
