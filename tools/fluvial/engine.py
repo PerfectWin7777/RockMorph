@@ -270,6 +270,10 @@ class FluvialEngine(BaseEngine):
 
     network_threshold_km2 : float (default: 1.0)
         Channel-initiation drainage area of that network (km²).
+        The same pass also returns ``result["slope_area"]``: the binned
+        slope–area relation of every cell of the basin and the
+        channel-initiation area where it changes regime (Montgomery &
+        Dietrich 1988), to justify this threshold.
 
     progress_callback : callable | None
         Optional progress function: progress_cb(percent, message).
@@ -458,6 +462,7 @@ class FluvialEngine(BaseEngine):
                     continue
                 for message in network.pop("warnings", []):
                     warnings.append(tr(f"Basin '{r['label']}' (FID {r['fid']}): {message}"))
+                r["slope_area"] = network.pop("slope_area", None)
                 r["chi_network"] = network
 
         if progress_cb:

@@ -170,6 +170,8 @@
 
             if (data.view_mode === 'longitudinal') {
                 _renderLongitudinal(data);
+            } else if (data.view_mode === 'slope_area') {
+                _renderSlopeArea(data);
             } else {
                 _renderChi(data);
             }
@@ -726,6 +728,136 @@
             };
         }
 
+        // ── SLOPE–AREA VIEW ───────────────────────────────────────────
+        // Binned medians of local slope against drainage area (log–log),
+        // interquartile bars, the piecewise power-law fit and two vertical
+        // lines: the break proposed as channel-initiation area and the
+        // threshold currently used for the network.
+        function _renderSlopeArea(data) {
+            var results = data.results || [];
+            if (!results.length) return;
+            var r = results[0];
+            var sa = r.slope_area;
+            var axisFont = { family: 'Times New Roman', size: 11 };
+            var titleFont = { family: 'Times New Roman', size: 12 };
+            var layout = {
+                showlegend: true,
+                legend: {
+                    orientation: 'v', x: 1.02, y: 1, xanchor: 'left', yanchor: 'top',
+                    font: { family: 'Times New Roman', size: 10 },
+                    bgcolor: 'rgba(255,255,255,0.9)', bordercolor: '#ddd', borderwidth: 1,
+                },
+                xaxis: {
+                    type: 'log', title: { text: 'Drainage area (m²)', font: titleFont, standoff: 10 },
+                    showgrid: data.style.layout.x_grid, gridcolor: '#dddddd', showline: true,
+                    linewidth: 1, mirror: true, ticks: 'outside', tickfont: axisFont,
+                    exponentformat: 'power', zeroline: false,
+                },
+                yaxis: {
+                    type: 'log', title: { text: 'Channel slope (m/m)', font: titleFont, standoff: 10 },
+                    showgrid: data.style.layout.y_grid, gridcolor: '#dddddd', showline: true,
+                    linewidth: 1, mirror: true, ticks: 'outside', tickfont: axisFont,
+                    exponentformat: 'power', zeroline: false,
+                },
+                margin: { t: 30, b: 55, l: 70, r: 40 },
+                hovermode: 'closest',
+                template: 'plotly_white',
+                shapes: [],
+                annotations: [],
+            };
+
+            if (!sa || !sa.area_m2 || !sa.area_m2.length) {
+                layout.annotations.push({
+                    xref: 'paper', yref: 'paper', x: 0.5, y: 0.5, showarrow: false,
+                    text: "No slope–area data for this basin.<br>Check 'All channels' and compute again.",
+                    font: { family: 'Times New Roman', size: 14, color: '#666' },
+                });
+                layout.xaxis.type = 'linear'; layout.yaxis.type = 'linear';
+                layout.xaxis.visible = false; layout.yaxis.visible = false;
+                Plotly.react('plot-main', [], layout, { responsive: true });
+                return;
+            }
+
+            var binStyle = data.style.sa_bins || { color: '#1a5276', width: 7 };
+            var fitStyle = data.style.sa_fit || { color: '#c0392b', width: 2, dash: 'solid' };
+            var plus = [], minus = [];
+            for (var i = 0; i < sa.slope.length; i++) {
+                plus.push(sa.slope_q75[i] - sa.slope[i]);
+                minus.push(sa.slope[i] - sa.slope_q25[i]);
+            }
+            var traces = [{
+                x: sa.area_m2, y: sa.slope, customdata: sa.count,
+                name: r.label + ' — median slope',
+                type: 'scatter', mode: 'markers',
+                marker: { color: binStyle.color, size: binStyle.width, symbol: 'circle' },
+                error_y: { type: 'data', symmetric: false, array: plus, arrayminus: minus,
+                           color: _hexToRgba(binStyle.color, 0.45), thickness: 1, width: 0 },
+                hovertemplate: 'A: %{x:.3s} m²<br>S: %{y:.4f}<br>cells: %{customdata}<extra></extra>',
+            }];
+
+            (sa.segments || []).forEach(function (seg, k) {
+                var xs = [], ys = [], n = 24;
+                var lo = Math.log10(seg.start_m2), hi = Math.log10(seg.end_m2);
+                for (var j = 0; j <= n; j++) {
+                    var la = lo + (hi - lo) * j / n;
+                    xs.push(Math.pow(10, la));
+                    ys.push(Math.pow(10, seg.intercept + seg.slope * la));
+                }
+                var isChannel = seg.role === 'channel';
+                var roleName = seg.role === 'tail' ? 'Trunk tail' : 'Upslope piece ' + (k + 1);
+                traces.push({
+                    x: xs, y: ys, type: 'scatter', mode: 'lines',
+                    name: isChannel ? 'Channel fit (θ ' + (-seg.slope).toFixed(2) + ')'
+                                    : roleName + ' (slope ' + seg.slope.toFixed(2) + ')',
+                    line: { color: fitStyle.color, width: fitStyle.width,
+                            dash: isChannel ? fitStyle.dash : 'dot' },
+                    hoverinfo: 'skip',
+                });
+            });
+
+            function vline(xm2, color, dash, label) {
+                layout.shapes.push({ type: 'line', xref: 'x', yref: 'paper', x0: xm2, x1: xm2,
+                                     y0: 0, y1: 1, line: { color: color, width: 1.2, dash: dash } });
+                layout.annotations.push({ xref: 'x', yref: 'paper', x: Math.log10(xm2), y: 1.0,
+                    yanchor: 'bottom', showarrow: false, text: label,
+                    font: { family: 'Times New Roman', size: 10, color: color } });
+            }
+            var sameLine = data.network_threshold_km2 && sa.threshold_km2 &&
+                Math.abs(Math.log10(data.network_threshold_km2 / sa.threshold_km2)) < 0.005;
+            if (sa.threshold_km2 !== null && sa.threshold_km2 !== undefined) {
+                vline(sa.threshold_km2 * 1e6, '#d35400', 'dash',
+                      (sameLine ? 'break = network ' : 'break ') + sa.threshold_km2.toPrecision(3) + ' km²');
+            }
+            if (data.network_threshold_km2 && !sameLine) {
+                vline(data.network_threshold_km2 * 1e6, '#7f8c8d', 'dot',
+                      'network ' + data.network_threshold_km2.toPrecision(3) + ' km²');
+            }
+
+            var channel = (sa.segments || []).filter(function (g) { return g.role === 'channel'; })[0] || null;
+            var note = '';
+            if (sa.concavity !== null && sa.concavity !== undefined) {
+                note = 'θ = ' + sa.concavity.toFixed(2) +
+                       (sa.steepness ? ' · kₛ = ' + Number(sa.steepness).toPrecision(3) : '') +
+                       (channel ? ' · R² = ' + channel.r2.toFixed(2) : '');
+            }
+            if (sa.fluvial_clear && (sa.threshold_km2 === null || sa.threshold_km2 === undefined)) {
+                note += '<br>One power law from the smallest area: no channel head resolved by this DEM.';
+            }
+            if (!sa.fluvial_clear) {
+                note += (note ? '<br>' : '') +
+                    '<b>Unclear fluvial regime</b>: the break is not a reliable channel head on this DEM.';
+            }
+            if (note) {
+                layout.annotations.push({ xref: 'paper', yref: 'paper', x: 0.02, y: 0.03,
+                    xanchor: 'left', yanchor: 'bottom', align: 'left', showarrow: false, text: note,
+                    bgcolor: 'rgba(255,255,255,0.85)', bordercolor: '#ccc', borderwidth: 1,
+                    font: { family: 'Times New Roman', size: 11,
+                            color: sa.fluvial_clear ? '#222' : '#a04000' } });
+            }
+
+            Plotly.react('plot-main', traces, layout, { responsive: true });
+        }
+
         // ── Stats bar ─────────────────────────────────────────────────
         function _updateStats(data) {
             var results = data.results || [];
@@ -753,7 +885,8 @@
             document.getElementById('stat-knick').textContent =
                 r.knickpoints ? r.knickpoints.length : '—';
             document.getElementById('stat-view').textContent =
-                data.view_mode === 'longitudinal' ? 'Longitudinal' : 'χ-plot';
+                data.view_mode === 'longitudinal' ? 'Longitudinal'
+                    : (data.view_mode === 'slope_area' ? 'Slope–area' : 'χ-plot');
         }
 
         // ── Utility ───────────────────────────────────────────────────

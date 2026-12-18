@@ -215,7 +215,7 @@ class FluvialPanel(BasePanel):
         self._results      = []
         self._worker       = None
         self._active_index = 0
-        self._view_mode    = "longitudinal"   # "longitudinal" | "chi"
+        self._view_mode    = "longitudinal"   # "longitudinal" | "chi" | "slope_area"
         self._rubber_bands = []               # QgsRubberBand knickpoint markers
         super().__init__(iface, parent)
 
@@ -370,8 +370,19 @@ class FluvialPanel(BasePanel):
             "Channel-initiation drainage area of the DEM network."))
         self.network_threshold_spin.setEnabled(False)
         self.network_check.toggled.connect(self.network_threshold_spin.setEnabled)
+        # Redraw so the slope–area plot shows the current threshold line.
+        self.network_threshold_spin.valueChanged.connect(self._on_threshold_changed)
+        # The slope–area break of the active basin, offered as the threshold;
+        # the user decides, because the break is unreliable on noisy DEMs.
+        self.apply_slope_area_btn = QPushButton(tr("Use slope–area"))
+        self.apply_slope_area_btn.setToolTip(tr(
+            "Sets the threshold to the channel-initiation area proposed by the "
+            "slope–area plot of the active basin (compute with 'All channels' first)."))
+        self.apply_slope_area_btn.setEnabled(False)
+        self.apply_slope_area_btn.clicked.connect(self._apply_slope_area_threshold)
         network_layout.addWidget(self.network_check)
         network_layout.addWidget(self.network_threshold_spin, stretch=1)
+        network_layout.addWidget(self.apply_slope_area_btn)
         param_layout.addRow(tr("χ network:"), network_row)
 
         # --- ksn Method Selection ---
@@ -454,14 +465,21 @@ class FluvialPanel(BasePanel):
         view_toggle_layout = QHBoxLayout()
         self.btn_longitudinal = QRadioButton(tr("Longitudinal"))
         self.btn_chi          = QRadioButton(tr("Chi-plot"))
+        self.btn_slope_area   = QRadioButton(tr("Slope–area"))
+        self.btn_slope_area.setToolTip(tr(
+            "Log–log plot of local channel slope against drainage area for every "
+            "cell of the basin (binned medians with quartiles), with the "
+            "piecewise fit and the proposed channel-initiation area."))
         self.btn_longitudinal.setChecked(True)
         
         self._view_btn_group = QButtonGroup()
         self._view_btn_group.addButton(self.btn_longitudinal, 0)
         self._view_btn_group.addButton(self.btn_chi,          1)
+        self._view_btn_group.addButton(self.btn_slope_area,   2)
         
         view_toggle_layout.addWidget(self.btn_longitudinal)
         view_toggle_layout.addWidget(self.btn_chi)
+        view_toggle_layout.addWidget(self.btn_slope_area)
         display_layout.addLayout(view_toggle_layout)
 
         # Small horizontal separator line
@@ -531,6 +549,7 @@ class FluvialPanel(BasePanel):
 
         # --- Connections ---
         self.btn_longitudinal.toggled.connect(self._on_view_toggled)
+        self.btn_slope_area.toggled.connect(self._on_view_toggled)
         # Connect all checkboxes/radios to a single refresh slot
         for chk in (self.chk_equil, self.chk_knick_long, self.chk_sl_invert,
                     self.btn_sl_none, self.btn_sl_raw, self.btn_slk,
@@ -830,12 +849,19 @@ class FluvialPanel(BasePanel):
     # ------------------------------------------------------------------
 
     def _on_view_toggled(self, checked: bool):
-        self._view_mode = (
-            "longitudinal" if self.btn_longitudinal.isChecked() else "chi"
-        )
+        if self.btn_longitudinal.isChecked():
+            self._view_mode = "longitudinal"
+        elif self.btn_slope_area.isChecked():
+            self._view_mode = "slope_area"
+        else:
+            self._view_mode = "chi"
         self._long_group.setVisible(self._view_mode == "longitudinal")
         self._chi_group.setVisible(self._view_mode == "chi")
         if self._results:
+            self._send_to_plot()
+
+    def _on_threshold_changed(self, value: float):
+        if self._results and self._view_mode == "slope_area":
             self._send_to_plot()
 
     def _on_layer_toggled(self):
@@ -873,6 +899,7 @@ class FluvialPanel(BasePanel):
         # Draw knickpoints on map canvas
         self._draw_knickpoints(self._results[self._active_index])
         self._update_best_theta()
+        self._update_slope_area_button()
 
     def _update_best_theta(self):
         """Shows the best concavity of the active basin next to the θ slider."""
@@ -893,6 +920,45 @@ class FluvialPanel(BasePanel):
                 text += tr(", at the limit")
         self.best_theta_label.setText(text)
         self.apply_best_theta_btn.setEnabled(abs(theta - self.theta_slider.value() / 100.0) > 1e-6)
+
+    def _update_slope_area_button(self):
+        """Enables the slope–area threshold button when the active basin has a break."""
+        result = self._results[self._active_index] if self._results else {}
+        slope_area = result.get("slope_area") or {}
+        threshold = slope_area.get("threshold_km2")
+        clear = bool(slope_area.get("fluvial_clear"))
+        # Only a break followed by a clear channel law is offered: a break in
+        # noise would silently set a meaningless network threshold.
+        self.apply_slope_area_btn.setEnabled(threshold is not None and clear)
+        if not slope_area:
+            self.apply_slope_area_btn.setToolTip(tr(
+                "No slope–area data for the active basin: check 'All channels' and compute."))
+        elif not clear:
+            self.apply_slope_area_btn.setToolTip(tr(
+                "<b>Unclear fluvial regime</b> in the active basin: no piece of the "
+                "slope–area fit has a plausible concavity with a good R², so no "
+                "channel head can be read. A canopy-filled DSM (SRTM, Copernicus) "
+                "often does this; prefer a bare-earth DEM."))
+        elif threshold is None:
+            self.apply_slope_area_btn.setToolTip(tr(
+                "The slope falls as one power law from the smallest resolved area "
+                "(θ {0:.2f}): the DEM shows no channel head, so no threshold is "
+                "proposed. Keep a stated threshold.").format(slope_area.get("concavity") or 0.0))
+        else:
+            self.apply_slope_area_btn.setToolTip(tr(
+                "Proposed channel-initiation area: {0:.3g} km² (θ {1:.2f}).").format(
+                threshold, slope_area.get("concavity") or 0.0))
+
+    def _apply_slope_area_threshold(self):
+        """Copies the active basin's slope–area break into the network threshold."""
+        if not self._results:
+            return
+        slope_area = self._results[self._active_index].get("slope_area") or {}
+        threshold = slope_area.get("threshold_km2")
+        if threshold is None or not slope_area.get("fluvial_clear"):
+            return
+        low = self.network_threshold_spin.minimum()
+        self.network_threshold_spin.setValue(max(low, float(threshold)))
 
     def _apply_best_theta(self):
         """Moves the θ slider to the active basin's best concavity (live recompute)."""
@@ -1030,10 +1096,13 @@ class FluvialPanel(BasePanel):
             if (network and network.get("n_cells") and self._view_mode == "chi"
                     and self.chk_network_chi.isChecked()):
                 r_clean["chi_network"] = {key: network[key] for key in ("chi", "z", "parent")}
+            if self._view_mode != "slope_area":
+                r_clean.pop("slope_area", None)
             clean_display.append(r_clean)
 
         payload = {
             "view_mode":       self._view_mode,
+            "network_threshold_km2": self.network_threshold_spin.value(),
             "results":         clean_display,
             "highlight_fids":  highlight_fids or [],
 

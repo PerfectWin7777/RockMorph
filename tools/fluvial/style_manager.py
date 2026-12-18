@@ -27,7 +27,9 @@ CURVE_DEFAULTS = {
     "sl_index":    {"color": "#1e8449", "width": 1.0, "dash": "solid"},
     "ksn_profile": {"color": "#884ea0", "width": 1.0, "dash": "solid"},
     "ksn_seg":     {"color": "#c0392b", "width": 3.0, "dash": "solid"},
-    "knickpoint":  {"color": "#e74c3c", "width": 10.0} # No dash key implies point marker
+    "knickpoint":  {"color": "#e74c3c", "width": 10.0}, # No dash key implies point marker
+    "sa_bins":     {"color": "#1a5276", "width": 7.0},
+    "sa_fit":      {"color": "#c0392b", "width": 2.0, "dash": "solid"},
 }
 
 
@@ -74,7 +76,9 @@ class FluvialStyleWidget(QgsCollapsibleGroupBox):
             ("sl_index",    tr("SL Index")),
             ("ksn_profile", tr("kₛₙ Profile")),
             ("ksn_seg",     tr("kₛₙ Segments")),
-            ("knickpoint",  tr("Knickpoints"))
+            ("knickpoint",  tr("Knickpoints")),
+            ("sa_bins",     tr("Slope–area bins")),
+            ("sa_fit",      tr("Slope–area fit")),
         ]
 
         for row_idx, (curve_id, label) in enumerate(curves, start=1):

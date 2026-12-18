@@ -618,6 +618,68 @@ head), the largest at junctions where the area jumps; the panel, the θ
 slider and the chart (network trace, dash styles, equilibrium line) checked
 in Qt WebEngine.
 
+### Slope–area relation and channel-initiation area (Fluvial Toolbox)
+
+The 1 km² threshold of the χ network was an arbitrary choice. The classical
+way to read it from the relief is the slope–area plot: hillslope slopes stay
+constant or grow with the drainage area, channel slopes fall as
+S = ks · A^−θ (Flint 1974, *WRR* 10, 969–973, doi:10.1029/WR010i005p00969),
+and the area where the regime changes is a channel-initiation threshold
+(Montgomery & Dietrich 1988, *Nature* 336, 232–234, doi:10.1038/336232a0;
+Tarboton et al. 1991, *Hydrol. Process.* 5, 81–100,
+doi:10.1002/hyp.3360050107).
+
+* `core/indices/slope_area.py` (pure NumPy, tested without QGIS), ported
+  from GSV-Studio `Core/Services/SlopeArea.py` and rewritten:
+  `interval_slopes` gives every cell the slope of the downstream reach over
+  which the filled DEM drops by 1 m (binary lifting, no Python loop over
+  cells); `slope_area_analysis` groups cells in 40 logarithmic area classes
+  (median, quartiles, classes under 10 cells dropped) and fits one, two or
+  three straight pieces in log10 A – log10 S (exhaustive search), keeping the
+  lowest BIC among the fits that have a channel piece.
+* The channel piece is the last piece with a plausible concavity
+  (0.1 ≤ θ ≤ 1.2, Whipple 2004, doi:10.1146/annurev.earth.32.101802.120356)
+  spanning at least one decade of area; pieces after it are the trunk tail
+  (a few classes of the trunk stream on an alluvial floor or in a gorge).
+  The threshold is the break where the channel piece starts; when it starts
+  at the smallest resolved area, the slope falls as one power law and no
+  threshold is proposed. `fluvial_clear` adds an R² ≥ 0.5 on the channel
+  piece; when it is False the plot says so and the break is not offered.
+* The builder computes it with the χ network ("All channels" checked). The
+  Fluvial Toolbox has a third view, "Slope–area" (log–log medians with
+  interquartile bars, each piece of the fit, the proposed break and the
+  current network threshold as vertical lines, θ, ks and R² in a note), and a
+  "Use slope–area" button next to the threshold, enabled only for a break
+  followed by a clear channel law. Two style rows were added (bins, fit).
+
+**Departures from GSV-Studio.** GSV-Studio took the slope to the D8 receiver,
+which is zero on most channel cells of a DEM stored to the metre (median
+slope 3·10⁻⁷ on the filled Bafia DSM); it fitted two pieces only and always
+returned a break, which fell at random in the noise. The vertical interval,
+the 3-piece fit (hillslope, colluvial plateau, channel; Montgomery &
+Foufoula-Georgiou 1993, *WRR* 29, 3925–3934, doi:10.1029/93WR02463), the
+single-line candidate and the trunk-tail rule address this.
+
+**Bafia (Copernicus GLO-30, 30 m).** Two of four basins give one power law
+from 900 m² (θ 0.32–0.33, R² 0.94–0.96): no channel head is resolved. One
+gives a break at 0.026 km² (θ 0.24, R² 0.82), at about 30 cells, where the
+fall of the smallest areas is mostly the divergence of the 30 m grid; one
+has no clear fluvial law. The breaks also moved with the drop interval
+(1–10 m) and the number of classes during the tests. Copernicus is a surface
+model: the forest canopy, and the gallery forest along the channels, blurs
+the channel slopes. **The slope–area plot does not give a defensible
+threshold for Bafia on this DEM**; a bare-earth model (FABDEM, Copernicus
+with forests and buildings removed, free for research) should be tried, and
+the article keeps the network threshold as a stated choice otherwise.
+
+**Tests.** `tests/indices/test_slope_area.py` (two regimes: break 10⁵ m²
+and θ 0.45 recovered; three regimes with a colluvial plateau: breaks 10⁴ and
+10⁶ m², θ 0.5; one power law: no threshold, θ 0.35; a rising trunk tail is
+not the channel law; a flat noisy basin is flagged; sparse classes dropped;
+too few cells; one-cell and interval slopes on a stepped channel). Headless
+QGIS on the four Bafia basins: payload, button rules, view switch, threshold
+line and the empty state checked in Qt WebEngine.
+
 ## 7. Points to decide
 
 1. D-S1/D-S2: SL reach 200 m and 300/500 classes by default (vs GSV 100/300).

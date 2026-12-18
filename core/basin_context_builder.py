@@ -59,11 +59,12 @@ from .indices.flow import (
     trunk_stream,
 )
 from .indices.chi_network import extract_channel_network
+from .indices.slope_area import SLOPE_DROP_M, interval_slopes, slope_area_analysis
 from .indices.profiles import bilinear_sample
 
 # Requirements that need flow routing on the basin.
 FLOW_REQUIREMENTS = {"terrain", "channel", "network", "asymmetry", "sections", "valley",
-                     "chi_network"}
+                     "chi_network", "slope_area"}
 
 # Below this fraction of the polygon area covered by valid DEM cells, the
 # basin is flagged (cells partly inside the polygon make ~1-2 % differences
@@ -102,6 +103,8 @@ class BuildOptions:
     sections             : number of T sections (Cox 1994).
     vf_profiles, vf_start_fraction, vf_end_fraction, vf_width_m, vf_sampling_m:
                            geometry of the Vf cross-profiles.
+    slope_drop_m         : vertical interval of the slope–area slopes (m),
+                           see ``slope_area.interval_slopes``.
     """
 
     requirements: Set[str] = field(default_factory=set)
@@ -112,6 +115,7 @@ class BuildOptions:
     vf_end_fraction: float = 0.95
     vf_width_m: float = 500.0
     vf_sampling_m: float = 0.0
+    slope_drop_m: float = SLOPE_DROP_M
 
 
 # ---------------------------------------------------------------------------
@@ -404,6 +408,13 @@ class BasinContextBuilder:
                 self.options.channel_threshold_m2, gt)
             if ctx.chi_network is None:
                 ctx.warnings.append("No channel exceeds the channel-initiation area in this basin.")
+        if "slope_area" in req:
+            inside = mask.ravel()
+            ctx.slope_area = slope_area_analysis(
+                accumulation.ravel()[inside] * cell * cell,
+                interval_slopes(filled, receivers, mask, cell, self.options.slope_drop_m)[inside])
+            if ctx.slope_area is None:
+                ctx.warnings.append("Too few area classes to place a slope–area break.")
         if ctx.channel is None:
             return
         if "asymmetry" in req:

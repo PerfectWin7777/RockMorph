@@ -30,6 +30,7 @@ from ...core.basin_context_builder import (
     BasinContextBuilder, BasinFeature, BuildOptions, choose_work_crs, prepare_work_dem,
 )
 from ...core.indices.chi_network import ChannelNetwork, network_best_concavity, network_chi
+from ...core.indices.slope_area import SlopeAreaResult
 
 # Decimals kept in the chart payload: χ to the millimetre is far below the
 # DEM precision, elevations to the centimetre.
@@ -56,8 +57,9 @@ def compute_chi_networks(dem_layer, basin_layer, fids: Iterable[int], threshold_
     Returns
     -------
     ``{fid: payload}`` where payload is ``network_payload(...)`` plus
-    ``"warnings"``; basins without any channel above the threshold get a
-    payload with ``"n_cells": 0``.
+    ``"warnings"`` and ``"slope_area"`` (``slope_area_payload``, computed in
+    the same pass over the DEM); basins without any channel above the
+    threshold get a payload with ``"n_cells": 0``.
 
     Raises
     ------
@@ -81,7 +83,8 @@ def compute_chi_networks(dem_layer, basin_layer, fids: Iterable[int], threshold_
         geometry.transform(to_work)
         basins.append(BasinFeature(feature.id(), str(feature.id()), geometry))
 
-    options = BuildOptions(requirements={"chi_network"}, channel_threshold_m2=threshold_m2)
+    options = BuildOptions(requirements={"chi_network", "slope_area"},
+                           channel_threshold_m2=threshold_m2)
     source = dem_layer.source().split("|")[0]
     dem_path, temporary = prepare_work_dem(source, dem_layer.crs(), work_crs)
     results: Dict[int, dict] = {}
@@ -93,6 +96,7 @@ def compute_chi_networks(dem_layer, basin_layer, fids: Iterable[int], threshold_
                 context = builder.build(basin)
                 payload = network_payload(context.chi_network, theta, reference_area)
                 payload["threshold_km2"] = threshold_m2 / 1.0e6
+                payload["slope_area"] = slope_area_payload(context.slope_area)
                 payload["warnings"] = list(context.warnings)
                 results[int(basin.basin_id)] = payload
     finally:
@@ -139,3 +143,34 @@ def refresh_payload_chi(payload: dict, theta: float, reference_area: float) -> N
                       theta, reference_area)
     payload["chi"] = np.round(chi, CHI_DECIMALS).tolist()
     payload["theta_ref"] = theta
+
+
+def slope_area_payload(result: Optional[SlopeAreaResult]) -> Optional[dict]:
+    """
+    JSON-friendly slope–area classes and the proposed channel-initiation
+    area of a basin (``threshold_km2`` None when one power law fits from the
+    smallest area), or None when the basin has too few classes.
+    """
+    if result is None:
+        return None
+
+    def piece(line: dict) -> dict:
+        return {"slope": round(line["slope"], 4), "intercept": round(line["intercept"], 4),
+                "r2": round(line["r2"], 4), "n": int(line["n"]),
+                "start_m2": float(f"{line['start_m2']:.4g}"),
+                "end_m2": float(f"{line['end_m2']:.4g}"), "role": line["role"]}
+
+    return {
+        "area_m2": [float(f"{a:.4g}") for a in result.bin_area_m2],
+        "slope": [float(f"{v:.4g}") for v in result.bin_slope],
+        "slope_q25": [float(f"{v:.4g}") for v in result.bin_slope_q25],
+        "slope_q75": [float(f"{v:.4g}") for v in result.bin_slope_q75],
+        "count": result.bin_count.tolist(),
+        "threshold_km2": (None if result.threshold_m2 is None
+                          else float(f"{result.threshold_m2 / 1.0e6:.4g}")),
+        "concavity": round(result.concavity, 3),
+        "steepness": float(f"{result.steepness:.4g}"),
+        "segments": [piece(line) for line in result.segments],
+        "breaks_km2": [round(b / 1.0e6, 4) for b in result.breaks_m2],
+        "fluvial_clear": result.fluvial_clear,
+    }

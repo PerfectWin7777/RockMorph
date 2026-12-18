@@ -187,6 +187,9 @@ class BasinContext:
     # ``chi_network.ChannelNetwork``, typed loosely to keep this module free
     # of imports between sibling modules.
     chi_network: Optional[object] = None
+    # Binned slope–area relation of every cell and the channel-initiation
+    # area it proposes ("slope_area"); a ``slope_area.SlopeAreaResult``.
+    slope_area: Optional[object] = None
 
     # -- diagnostics ---------------------------------------------------------
     warnings: List[str] = field(default_factory=list)
