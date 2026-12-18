@@ -27,6 +27,9 @@ CURVE_DEFAULTS = {
     "q3":      {"color": "#e67e22", "width": 1.0, "dash": "dash",  "fill": True},
     "relief":  {"color": "#27ae60", "width": 1.5, "dash": "solid", "fill": True},
     "hyps":    {"color": "#8e44ad", "width": 1.0, "dash": "solid", "fill": False},
+    # Projected section markers: width is the marker size.
+    "proj_streams": {"color": "#2e86c1", "width": 3.0, "dash": "solid", "fill": False},
+    "proj_points":  {"color": "#c0392b", "width": 10.0, "dash": "solid", "fill": False},
 }
 
 

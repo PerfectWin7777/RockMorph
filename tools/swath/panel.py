@@ -13,7 +13,8 @@ from qgis.PyQt.QtWidgets import ( # type: ignore
 from qgis.PyQt.QtGui import QColor # type: ignore
 from ...base.webengine import QWebEngineView
 from qgis.PyQt.QtCore import Qt, QCoreApplication # type: ignore
-from qgis.gui import QgsMapLayerComboBox, QgsRubberBand, QgsCollapsibleGroupBox   # type: ignore
+from qgis.gui import (QgsMapLayerComboBox, QgsRubberBand, QgsCollapsibleGroupBox,  # type: ignore
+                      QgsFieldComboBox)
 from qgis.core import (  # type: ignore
     QgsMapLayerProxyModel, QgsWkbTypes,Qgis,
     QgsPointXY, QgsGeometry, QgsProject,QgsCoordinateTransform,
@@ -98,6 +99,32 @@ class SwathPanel(BasePanel):
         self._on_line_layer_changed(self.line_combo.currentLayer())
 
         root.addWidget(input_group)
+
+        # --- Projected section: channels and points near the line ---
+        projected_group = QgsCollapsibleGroupBox(tr("Projected section"))
+        projected_group.setToolTip(tr(
+            "Channels and points (knickpoints exported by the Fluvial Toolbox, "
+            "terraces, samples) lying within the half-width of the line are "
+            "placed on the profile at the distance of their foot on the line, "
+            "with their DEM elevation."))
+        projected_layout = QFormLayout(projected_group)
+        self.stream_combo = QgsMapLayerComboBox()
+        self.stream_combo.setFilters(QgsMapLayerProxyModel.LineLayer)
+        self.stream_combo.setAllowEmptyLayer(True)
+        self.stream_combo.setLayer(None)
+        projected_layout.addRow(tr("Channels:"), self.stream_combo)
+        self.point_combo = QgsMapLayerComboBox()
+        self.point_combo.setFilters(QgsMapLayerProxyModel.PointLayer)
+        self.point_combo.setAllowEmptyLayer(True)
+        self.point_combo.setLayer(None)
+        projected_layout.addRow(tr("Points:"), self.point_combo)
+        self.point_label_combo = QgsFieldComboBox()
+        self.point_label_combo.setAllowEmptyFieldName(True)
+        self.point_label_combo.setToolTip(tr("Field written next to each projected point."))
+        self.point_combo.layerChanged.connect(self.point_label_combo.setLayer)
+        projected_layout.addRow(tr("Point label:"), self.point_label_combo)
+        projected_group.setCollapsed(True)
+        root.addWidget(projected_group)
 
         # --- Parameters group ---
         params_group = QgsCollapsibleGroupBox(tr("Parameters"))
@@ -229,6 +256,8 @@ class SwathPanel(BasePanel):
             ("q3",     "Q3"),
             ("relief", "Relief"),
             ("hyps",   "Hypsometric index"),
+            ("proj_streams", "Projected channels"),
+            ("proj_points",  "Projected points"),
         ], 
         self._apply_styles,
         self._inner
@@ -323,6 +352,9 @@ class SwathPanel(BasePanel):
             "compute_hyps":   self.hyps_check.isChecked(),
             "hyps_index":     self.hyps_index_combo.currentData(),
             "feature_id":     self.feature_combo.currentData(),
+            "stream_layer":   self.stream_combo.currentLayer(),
+            "point_layer":    self.point_combo.currentLayer(),
+            "point_label_field": self.point_label_combo.currentField() or None,
         }
 
         if not self._engine.validate(**params):

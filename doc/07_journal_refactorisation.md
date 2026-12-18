@@ -680,6 +680,23 @@ too few cells; one-cell and interval slopes on a stepped channel). Headless
 QGIS on the four Bafia basins: payload, button rules, view switch, threshold
 line and the empty state checked in Qt WebEngine.
 
+### Projected section of channels and points (Swath Profile)
+
+**What.** The swath tool can now project a line layer (the drainage network) and a point layer (knickpoints, samples, faults, villages…) onto the profile line. Each projected vertex is drawn at its along-profile distance and its DEM elevation, inside the swath band, with its signed distance to the line in the hover. Points carry a label taken from a chosen field (or the feature id).
+
+**Method.**
+- Lines are densified at the DEM pixel size, then every vertex (and every point) is projected onto the nearest segment of the profile line; the along distance is interpolated on the station distances of the profile, so a projected feature sits exactly on the same x axis as the swath curves, after any reorientation (high-to-low).
+- A second pass on the interior vertices of the line keeps points that lie on the outer side of a bend, where no segment covers them by orthogonal projection.
+- The offset is signed (left of the line positive); only features with |offset| ≤ half the band width are kept.
+- Geographic CRS are handled in a local equirectangular frame (metres), projected CRS by a plain shift.
+- At most 60 000 channel vertices are drawn (thinned evenly, with a warning); the chart switches to WebGL markers above 5 000 points.
+
+**Departures from GSV Studio (`Transects.projectOnto`).** Along distances come from the profile stations, not from a fresh chainage; bend vertices are handled; the offset is signed; the network comes from a layer chosen by the user instead of a flow-accumulation threshold, so the network shown is the one used everywhere else in the project.
+
+**Bafia check (Copernicus 30 m, W–E line across the four basins, 1.5 km band).** 378 channel vertices kept, all of them between the band minimum and maximum (within 5 m); 2 of the 12 Fluvial knickpoints fall inside the band and land on the channel trace.
+
+**Tests.** `tests/indices/test_section_projection.py` (7 tests): straight line, station distances offset, outer side of a bend, hairpin nearest segment, empty inputs, local metric (geographic and projected), densification.
+
 ## 7. Points to decide
 
 1. D-S1/D-S2: SL reach 200 m and 300/500 classes by default (vs GSV 100/300).

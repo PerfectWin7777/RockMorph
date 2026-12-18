@@ -218,6 +218,34 @@
                 hovertemplate: 'Mean: <b>%{y:.1f} m</b><extra></extra>',
             });
 
+            // --- Projected section: channels and points near the line ---
+            // Distance of the foot on the line, DEM elevation; the offset
+            // (signed, + = left of travel) is shown on hover.
+            const ps = data.projected_streams;
+            if (ps && ps.distance && ps.distance.length) {
+                const st = s.proj_streams || {};
+                traces.push({
+                    x: ps.distance, y: ps.z, customdata: ps.offset,
+                    name: 'Channels (projected)', type: ps.distance.length > 5000 ? 'scattergl' : 'scatter',
+                    mode: 'markers', xaxis: 'x', yaxis: 'y',
+                    marker: { color: st.color || '#2e86c1', size: st.width || 3, opacity: 0.7 },
+                    hovertemplate: 'Channel: %{y:.1f} m<br>offset %{customdata:.0f} m<extra></extra>',
+                });
+            }
+            const pp = data.projected_points;
+            if (pp && pp.distance && pp.distance.length) {
+                const sp = s.proj_points || {};
+                traces.push({
+                    x: pp.distance, y: pp.z, text: pp.label, customdata: pp.offset,
+                    name: 'Points (projected)', type: 'scatter', mode: 'markers+text',
+                    textposition: 'top center', xaxis: 'x', yaxis: 'y',
+                    textfont: { family: 'Times New Roman', size: 11, color: sp.color || '#c0392b' },
+                    marker: { color: sp.color || '#c0392b', size: sp.width || 10, symbol: 'diamond',
+                              line: { color: '#ffffff', width: 1 } },
+                    hovertemplate: '%{text}: %{y:.1f} m<br>offset %{customdata:.0f} m<extra></extra>',
+                });
+            }
+
             // --- 2. SECONDARY METRICS (BOTTOM PANEL) ---
             const hasRelief = !!(data.relief && data.relief.length);
             // The engine sends the index chosen in the panel (HI, THi or THi*);

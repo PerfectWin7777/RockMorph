@@ -15,6 +15,7 @@ from ...base.base_engine import BaseEngine
 from ...core.raster import RasterReader
 from ...core.sampling import SwathSampler
 from ...core.utils import smooth_with_gaps, reorient_profile_high_to_low
+from .projection import project_features
 import math
 import numpy as np # type: ignore
 
@@ -56,6 +57,9 @@ class SwathEngine(BaseEngine):
     compute_q      : bool            — compute Q1/Q3 envelopes
     compute_relief : bool            — compute local relief profile
     compute_hyps   : bool            — compute transversal hypsometry
+    stream_layer   : QgsVectorLayer  — optional channels projected on the section
+    point_layer    : QgsVectorLayer  — optional points (knickpoints…) projected
+    point_label_field : str          — optional label field of point_layer
 
     Returns
     -------
@@ -68,6 +72,8 @@ class SwathEngine(BaseEngine):
         q3              : list[float] | None
         relief          : list[float] | None
         hyps            : list[float] | None
+        projected_streams : {distance, z, offset} | None
+        projected_points  : {distance, z, offset, label} | None
         total_length_m  : float
         width_m         : float
         n_stations      : int
@@ -200,6 +206,20 @@ class SwathEngine(BaseEngine):
 
         except Exception as e:
             raise RuntimeError(tr(f"Swath sampling failed: {e}"))
+
+        # Projected section: channels and points within the band, placed on
+        # the plane of the profile (after the reorientation, so they follow
+        # the distance axis the chart shows).
+        stream_layer = kwargs.get("stream_layer")
+        point_layer = kwargs.get("point_layer")
+        if stream_layer is not None or point_layer is not None:
+            if progress_callback:
+                progress_callback(95, tr("Projecting channels and points..."))
+            projected = project_features(reader, data, stream_layer, point_layer,
+                                         kwargs.get("point_label_field"))
+            data["projected_streams"] = projected["projected_streams"]
+            data["projected_points"] = projected["projected_points"]
+            data.setdefault("warnings", []).extend(projected["warnings"])
 
         # The secondary panel shows one transverse index: the raw HI of each
         # transversal, THi or THi* (Pérez-Peña et al., 2017).
