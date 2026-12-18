@@ -30,6 +30,8 @@ from qgis.core import (  # type: ignore
 )
 
 from ..tools.fluvial.engine import A0_DEFAULT, THETA_REF_DEFAULT, FluvialEngine
+from ..core.run_capture import capture_run
+from ..core.run_log import RUN_LOG
 from .base import RockMorphAlgorithm, number_or_none, tr
 
 KSN_METHODS = (("chi_slope", "Integral (chi–elevation slope)"),
@@ -124,7 +126,7 @@ class ChiProfilesAlgorithm(RockMorphAlgorithm):
         streams = self.parameterAsVectorLayer(parameters, self.STREAMS, context)
         if dem is None or basins is None or streams is None:
             raise QgsProcessingException(tr("A DEM, a basin layer and a stream layer are required."))
-        output = FluvialEngine().compute(
+        settings = dict(
             dem_layer=dem, basin_layer=basins, stream_layer=streams,
             fac_layer=self.parameterAsRasterLayer(parameters, self.FAC, context),
             label_field=self.parameterAsString(parameters, self.LABEL_FIELD, context) or None,
@@ -133,13 +135,16 @@ class ChiProfilesAlgorithm(RockMorphAlgorithm):
             n_knickpoints=self.parameterAsInt(parameters, self.KNICKPOINTS, context),
             ksn_method=KSN_METHODS[self.parameterAsEnum(parameters, self.KSN_METHOD, context)][0],
             chi_network=True,
-            network_threshold_km2=self.parameterAsDouble(parameters, self.NETWORK_THRESHOLD, context),
-            progress_callback=self.progress_bridge(feedback, 0.0, 95.0))
+            network_threshold_km2=self.parameterAsDouble(parameters, self.NETWORK_THRESHOLD, context))
+        output = FluvialEngine().compute(progress_callback=self.progress_bridge(feedback, 0.0, 95.0),
+                                         **settings)
         for message in output.get("warnings", []):
             feedback.pushWarning(str(message))
         results = output.get("results", [])
         if not results:
             raise QgsProcessingException(tr("No river could be analysed; see the warnings above."))
+        RUN_LOG.add(capture_run("fluvial", settings, origin="processing",
+                                summary={"n_basins": len(results)}))
         return {
             self.OUTPUT: self._write_rivers(parameters, context, results, streams.crs()),
             self.OUTPUT_KNICKPOINTS: self._write_knickpoints(parameters, context, results,

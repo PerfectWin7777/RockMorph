@@ -54,6 +54,8 @@ from qgis.core import (  # type: ignore
 from qgis.gui import QgsFieldComboBox, QgsMapLayerComboBox  # type: ignore
 
 from ...core.indices import INDEX_BY_KEY
+from ...core.run_capture import capture_run
+from ...core.run_log import RUN_LOG
 from ...widgets.results_window import ResultsWindow
 
 
@@ -281,12 +283,15 @@ class SynthesisPanel(QWidget):
                              warnings, summary) where style is None or
                              (class field, class rules, legend title) and
                              warnings maps a row number to messages.
+    _run_settings(fields)    optional: settings written to the run log
+                             (core/run_log.py) when ``RUN_TOOL`` is set.
     """
 
     TITLE = "Synthesis"
     INTRO = ""
     MIN_FIELDS = 1
     OUTPUT_PREFIX = "Synthesis"
+    RUN_TOOL: Optional[str] = None      # tool key of the run log, None = not logged
 
     def __init__(self, iface, parent=None):
         super().__init__(parent)
@@ -403,6 +408,10 @@ class SynthesisPanel(QWidget):
     def _settings_issues(self) -> List[str]:
         return []
 
+    def _run_settings(self, fields: List[str]) -> dict:
+        """Settings of the run for the run log (the checked fields by default)."""
+        return {"fields": list(fields)}
+
     def _compute(self, table: TableData, fields: List[str]):
         raise NotImplementedError
 
@@ -510,6 +519,9 @@ class SynthesisPanel(QWidget):
             self.iface.messageBar().pushCritical("RockMorph", f"{self.TITLE}: {error}")
             return
         QApplication.restoreOverrideCursor()
+        if self.RUN_TOOL:
+            RUN_LOG.add(capture_run(self.RUN_TOOL, {"input_layer": layer, **self._run_settings(fields)},
+                                    summary={"n_basins": table.size}))
 
         name = f"{self.OUTPUT_PREFIX} — {layer.name()}"
         output = build_output_layer(layer, table, fields, outputs, name)

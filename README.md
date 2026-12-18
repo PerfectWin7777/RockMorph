@@ -185,6 +185,7 @@ so they run in batch, inside a graphical model or from the Python console:
 | `rockmorph:iat` | Iat of El Hamdouni et al. (2008) from the index fields, with each component score |
 | `rockmorph:riverprofiles` | main river per basin (θ, ksn, SL, slope–area law) and its knickpoints |
 | `rockmorph:swathprofile` | one point per station (min, max, mean, quartiles, relief, HI, THi, THi*) and the projected streams and points |
+| `rockmorph:exportmethods` | the Methods paragraph, references, BibTeX and JSON recipe of the runs of the session |
 
 ```python
 import processing
@@ -192,6 +193,22 @@ indices = processing.run("rockmorph:morphometricindices", {
     "DEM": "dem.tif", "BASINS": "basins.gpkg", "PRESET": 0, "OUTPUT": "indices.gpkg"})
 processing.run("rockmorph:iat", {"INPUT": indices["OUTPUT"], "OUTPUT": "iat.gpkg"})
 ```
+
+### Methods paragraph, recipe and BibTeX for a paper
+
+Every successful run of a tool (panel or Processing) is logged with its input layers (name,
+source, CRS, pixel size) and every parameter value. **Plugins ▸ RockMorph ▸ Methods, recipe and
+references…** turns the runs of the session into:
+
+- a **Methods paragraph** in English that states the data, the settings and the publication of each
+  method, e.g. *“… transformed into χ–elevation profiles (Perron and Royden, 2013), with A0 = 1 m²
+  and a reference concavity θref = 0.45 …”*;
+- the **reference list** in citation order and a **BibTeX** file;
+- a **JSON recipe** of every run, so a figure can be traced back to its exact inputs and settings,
+  and its paragraph rewritten later (*Open recipe…*).
+
+The paragraph is a draft to read and adapt. References known only by the index catalogue (author
+and DOI) are marked *complete this reference*.
 
 ## Methods and references
 
@@ -235,6 +252,7 @@ base/      shared panel, engine, worker thread, tool registry
 core/      raster I/O, hydrology, sampling, pure index and terrain libraries
 tools/     one folder per tool: engine.py (computation) + panel.py (interface)
 processing_provider/  the same engines as Processing algorithms (batch, modeler)
+core/run_log.py, core/methods.py  run log, Methods paragraph, references and BibTeX
 web/       chart and 3D pages (Plotly, three.js)
 widgets/   reusable widgets (results window, output selectors, colour ramps)
 docs/      help pages opened by the ? button

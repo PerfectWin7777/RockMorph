@@ -30,6 +30,8 @@ from qgis.core import (  # type: ignore
 )
 
 from ..tools.swath.engine import SwathEngine
+from ..core.run_capture import capture_run
+from ..core.run_log import RUN_LOG
 from .base import RockMorphAlgorithm, number_or_none, tr
 
 STATION_COLUMNS = ("min", "max", "mean", "q1", "q3", "relief", "hyps", "thi", "thi_star")
@@ -102,7 +104,7 @@ class SwathProfileAlgorithm(RockMorphAlgorithm):
         line = self.parameterAsVectorLayer(parameters, self.LINE, context)
         if dem is None or line is None or line.featureCount() == 0:
             raise QgsProcessingException(tr("A DEM and a line layer with one line are required."))
-        data = SwathEngine().compute(
+        settings = dict(
             dem_layer=dem, line_layer=line,
             width_m=self.parameterAsDouble(parameters, self.WIDTH, context),
             n_stations=self.parameterAsInt(parameters, self.STATIONS, context),
@@ -111,10 +113,11 @@ class SwathProfileAlgorithm(RockMorphAlgorithm):
             compute_q=True, compute_relief=True, compute_hyps=True,
             stream_layer=self.parameterAsVectorLayer(parameters, self.STREAMS, context),
             point_layer=self.parameterAsVectorLayer(parameters, self.POINTS, context),
-            point_label_field=self.parameterAsString(parameters, self.LABEL_FIELD, context) or None,
-            progress_callback=self.progress_bridge(feedback, 0.0, 90.0))
+            point_label_field=self.parameterAsString(parameters, self.LABEL_FIELD, context) or None)
+        data = SwathEngine().compute(progress_callback=self.progress_bridge(feedback, 0.0, 90.0), **settings)
         for message in data.get("warnings", []):
             feedback.pushWarning(str(message))
+        RUN_LOG.add(capture_run("swath", settings, origin="processing"))
 
         results = {self.OUTPUT: self._write_stations(parameters, context, data, dem.crs())}
         projected = (

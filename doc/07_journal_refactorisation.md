@@ -712,6 +712,23 @@ line and the empty state checked in Qt WebEngine.
 
 **Tests.** `tests/qgis/test_processing_provider.py` (needs QGIS): registration, key validation, Iat on three basins whose scores are known (including Iat = 2.0, which falls in class 3, 2 ≤ Iat < 2.5). `tests/indices/test_formulas.py::test_iat_default_component_schemes` checks the default scheme of each component without QGIS.
 
+### Run recipe, Methods paragraph and BibTeX
+
+**What.** Every successful computation is logged (`core/run_log.py`): tool, time, origin (panel or Processing), input layers (name, source without password, CRS, pixel size and units, raster size or feature count) and every setting; output paths, callables and progress plumbing are left out. The capture is made on the main thread when the run starts (`core/run_capture.py`, called by `ComputeWorker`, by the morphometry panel, by the synthesis panels that set `RUN_TOOL` — the Iat for now — and by the Processing algorithms), and the entry is added only when the run succeeds.
+
+`core/methods.py` writes from the log (pure Python, tested without QGIS):
+
+- an English Methods paragraph: one sentence on the data (DEM with pixel size and CRS, other rasters by role), then one or two sentences per distinct run (identical runs are described once) stating the parameter values and citing the method's publications, then the software sentence. Dedicated writers for the Fluvial Toolbox, Swath Profile, Hypsometry, NCP, Smf, HydroFlow, Morphometric indices and Iat; other tools get a generic sentence with their settings;
+- the reference list in citation order (Elsevier style) and the BibTeX file. Fully described references are written only for publications already cited in the code; catalogue indices bring their author string and DOI and are matched to a full reference by DOI, URL, or first author and year (Bull & McFadden 1977, whose catalogue DOI is a reprint); otherwise they are flagged *complete this reference* and written as `@misc` with a note. BibTeX keys follow GSV-Studio (`Core/Report/Bibliography.py`): first author's surname and year in lower-case ASCII, `b`, `c`… for duplicates, braces escaped.
+
+The window *Methods, recipe and references…* (plugin menu and tool switcher) follows the log live, copies the text, saves the BibTeX and the JSON recipe (`rockmorph-recipe`, version 1, with RockMorph and QGIS versions), reopens a saved recipe to rewrite its paragraph, and clears the log. The Processing algorithm `rockmorph:exportmethods` writes the same three files, optionally for the last *n* runs only (the runs of a model) and clearing the log afterwards.
+
+**Departures from GSV-Studio.** GSV describes the chain of studios of a project (`Core/Services/Chain.py`); RockMorph has no project file, so the log is per QGIS session and the recipe file is the record. GSV writes every reference as `@misc`; here references with known journal, volume and pages are `@article` / `@incollection`.
+
+**Bafia check.** Morphometric indices, Iat and river profiles through Processing, then a swath through a panel worker: four runs logged, paragraph, references, BibTeX and recipe written; the recipe holds the DEM record (`bafia_utm`, 30 m, EPSG:32632, 1660 × 1480) and the swath settings (1500 m, 300 stations, 50 samples).
+
+**Tests.** `tests/test_methods.py` (13 tests, no QGIS): JSON-safe values, recipe round trip, paragraph content, one sentence per distinct run, citation order, catalogue matching (DOIs with brackets and semicolons), grouping of shared schemes, BibTeX keys, fields and duplicates. `tests/qgis/test_processing_provider.py`: the Iat run is logged with origin *processing* and `exportmethods` writes the three files and clears the log.
+
 ## 7. Points to decide
 
 1. D-S1/D-S2: SL reach 200 m and 300/500 classes by default (vs GSV 100/300).

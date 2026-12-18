@@ -39,7 +39,8 @@ def registry():
 def test_algorithms_are_registered(registry):
     ids = {a.id() for a in registry.providerById("rockmorph").algorithms()}
     assert ids == {"rockmorph:morphometricindices", "rockmorph:iat",
-                   "rockmorph:riverprofiles", "rockmorph:swathprofile"}
+                   "rockmorph:riverprofiles", "rockmorph:swathprofile",
+                   "rockmorph:exportmethods"}
 
 
 def test_selected_keys_validates_index_keys(registry):
@@ -50,7 +51,7 @@ def test_selected_keys_validates_index_keys(registry):
         module.selected_keys("Iat – El Hamdouni et al. (2008)", "NotAnIndex")
 
 
-def test_iat_on_known_scores(registry):
+def test_iat_on_known_scores(registry, tmp_path):
     """
     Basin a: SL 600 (1), AF 70 (|AF−50| = 20 → 1), HI 0.6 (1), VF 0.3 (1),
     Bs 5 (1) → Iat 1, class 1. Basin b: all class 3 → Iat 3, class 4.
@@ -82,3 +83,21 @@ def test_iat_on_known_scores(registry):
     assert got["a"] == (pytest.approx(1.0), 1, 5)
     assert got["b"] == (pytest.approx(3.0), 4, 5)
     assert got["c"] == (pytest.approx(2.0), 3, 2)
+
+    # The run is logged and documented by the export algorithm.
+    run_log = importlib.import_module(f"{PACKAGE}.core.run_log").RUN_LOG
+    entry = run_log.entries()[-1]
+    assert (entry.tool, entry.origin) == ("iat", "processing")
+    assert entry.inputs["input_layer"]["name"] == "basins"
+    assert entry.parameters["schemes"]["SL"] and entry.summary == {"n_basins": 3}
+    export = registry.createAlgorithmById("rockmorph:exportmethods")
+    paths = {key: str(tmp_path / name) for key, name in
+             (("OUTPUT_TEXT", "methods.txt"), ("OUTPUT_BIBTEX", "refs.bib"), ("OUTPUT_RECIPE", "recipe.json"))}
+    results, ok = export.run({"LAST_RUNS": 1, "CLEAR": True, **paths}, context, feedback)
+    assert ok and set(results) == set(paths)
+    text = open(paths["OUTPUT_TEXT"], encoding="utf-8").read()
+    assert "Iat (El Hamdouni et al., 2008)" in text and "at least 1 valid component per basin" in text
+    assert "@article{elhamdouni2008," in open(paths["OUTPUT_BIBTEX"], encoding="utf-8").read()
+    recipe = open(paths["OUTPUT_RECIPE"], encoding="utf-8").read()
+    assert '"tool": "iat"' in recipe and '"origin": "processing"' in recipe
+    assert run_log.entries() == []

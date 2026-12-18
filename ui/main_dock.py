@@ -200,6 +200,21 @@ class RockMorphDock(QDockWidget):
                 )
                 cat_menu.addAction(action)
 
+        menu.addSeparator()
+        methods = QAction(tr("Methods, recipe and references…"), self)
+        methods.setStatusTip(tr("Methods paragraph, BibTeX and JSON recipe of the runs of this session."))
+        methods.triggered.connect(self.show_methods)
+        menu.addAction(methods)
+
+    def show_methods(self):
+        """Open (or bring forward) the Methods and references window."""
+        if getattr(self, "_methods_dialog", None) is None:
+            from ..widgets.methods_dialog import MethodsDialog
+            self._methods_dialog = MethodsDialog(self.iface.mainWindow())
+        self._methods_dialog.show()
+        self._methods_dialog.raise_()
+        self._methods_dialog.activateWindow()
+
     def _build_qgis_menus(self):
         """
         Dynamically registers RockMorph categories and actions in the main QGIS top menu
@@ -273,6 +288,10 @@ class RockMorphDock(QDockWidget):
     def unload(self):
         """Cleans up the dynamically registered top menus on plugin unload."""
         self.iface.pluginMenu().removeAction(self.qgis_menu.menuAction())
+        if getattr(self, "_methods_dialog", None) is not None:
+            self._methods_dialog.close()
+            self._methods_dialog.deleteLater()
+            self._methods_dialog = None
 
 
 

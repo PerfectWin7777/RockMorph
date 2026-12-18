@@ -31,6 +31,8 @@ from ..tools.morphometry.engine import (
     collect_request,
     run_morphometry,
 )
+from ..core.run_capture import capture_run, morphometry_summary
+from ..core.run_log import RUN_LOG
 from .base import RockMorphAlgorithm, tr
 
 ALL_INDICES = "All indices (non-experimental)"
@@ -143,4 +145,9 @@ class MorphometricIndicesAlgorithm(RockMorphAlgorithm):
         for basin in result.rows:
             for message in basin.warnings:
                 feedback.pushWarning(f"{basin.label}: {message}")
+        RUN_LOG.add(capture_run("morphometry", {
+            "dem_layer": dem, "basin_layer": basins,
+            "stream_layer": self.parameterAsVectorLayer(parameters, self.STREAMS, context),
+            "channel_threshold_km2": request.channel_threshold_km2},
+            origin="processing", summary=morphometry_summary(request)))
         return {self.OUTPUT: dest_id}

@@ -41,6 +41,8 @@ from qgis.core import (  # type: ignore
 from qgis.gui import QgsFieldComboBox, QgsMapLayerComboBox  # type: ignore
 
 from ...core.indices import get
+from ...core.run_capture import capture_run, morphometry_summary
+from ...core.run_log import RUN_LOG
 from ...widgets.index_widgets import (
     ClassificationEditor, IndexCatalogTree, IndexInfoCard, ParameterForm,
 )
@@ -378,6 +380,12 @@ class MorphometryPanel(QWidget):
         if not request.basins:
             self.iface.messageBar().pushWarning("RockMorph", tr("No basin geometry to process."))
             return
+        # Recipe of the run, read now (main thread), logged if it succeeds.
+        self._run_entry = capture_run("morphometry", {
+            "dem_layer": self.dem_combo.currentLayer(), "basin_layer": self.basin_combo.currentLayer(),
+            "stream_layer": self.stream_combo.currentLayer(),
+            "selected_only": self.selected_only.isChecked(),
+            "channel_threshold_km2": self.threshold.value()}, summary=morphometry_summary(request))
         self._task = MorphometryTask(request)
         self._task.message.connect(self._on_progress)
         self._task.completed.connect(self._on_completed)
@@ -411,6 +419,9 @@ class MorphometryPanel(QWidget):
 
     def _on_completed(self, result: MorphometryResult) -> None:
         self._finish_run()
+        if getattr(self, "_run_entry", None) is not None:
+            RUN_LOG.add(self._run_entry)
+            self._run_entry = None
         self._result = result
         source = result.source_name or tr("basins")
         layer = build_result_layer(result, tr("Indices — {0}").format(source))

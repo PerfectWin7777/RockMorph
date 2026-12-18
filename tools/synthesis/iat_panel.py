@@ -83,6 +83,7 @@ class IatPanel(SynthesisPanel):
 
     TITLE = "Relative active tectonics (Iat)"
     OUTPUT_PREFIX = "Iat"
+    RUN_TOOL = "iat"
     MIN_FIELDS = 1
     INTRO = ("Combine the class scores of several indices into the Iat of El Hamdouni et al. (2008). "
              "Tick the index fields (SL, AF, HI, VF, Bs are ticked automatically when present), "
@@ -198,6 +199,16 @@ class IatPanel(SynthesisPanel):
         return issues
 
     # -- computation ---------------------------------------------------------------
+
+    def _run_settings(self, fields: List[str]) -> dict:
+        """Components, their classification schemes and the minimum count."""
+        schemes = {}
+        for name in fields:
+            state = self._states.get(name)
+            schemes[name] = state.label if isinstance(state, Classification) else None
+        return {"fields": list(fields), "schemes": schemes,
+                "min_components": self.min_components.value(),
+                "final_classification": self.final_editor.classification().label}
 
     def _compute(self, table: TableData, fields: List[str]):
         scores: Dict[str, np.ndarray] = {}

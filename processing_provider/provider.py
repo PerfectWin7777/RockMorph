@@ -14,6 +14,7 @@ from qgis.core import QgsProcessingProvider  # type: ignore
 from .base import ICON_PATH
 from .fluvial_algorithm import ChiProfilesAlgorithm
 from .iat_algorithm import IatAlgorithm
+from .methods_algorithm import ExportMethodsAlgorithm
 from .morphometry_algorithm import MorphometricIndicesAlgorithm
 from .swath_algorithm import SwathProfileAlgorithm
 
@@ -35,5 +36,6 @@ class RockMorphProvider(QgsProcessingProvider):
 
     def loadAlgorithms(self) -> None:
         for algorithm in (MorphometricIndicesAlgorithm(), IatAlgorithm(),
-                          ChiProfilesAlgorithm(), SwathProfileAlgorithm()):
+                          ChiProfilesAlgorithm(), SwathProfileAlgorithm(),
+                          ExportMethodsAlgorithm()):
             self.addAlgorithm(algorithm)

@@ -17,6 +17,8 @@ from qgis.PyQt import sip # type: ignore
 
 from ..core.exporter import RockMorphExporter
 from .thread_safe_layers import open_value, snapshot_value
+from ..core.run_capture import capture_engine_run
+from ..core.run_log import RUN_LOG
 from qgis.core import QgsEllipsoidUtils, QgsProject  # type: ignore
 
 # Resolve metaclass conflict between QWidget (sip) and ABC
@@ -140,6 +142,9 @@ class ComputeWorker(QThread):
     def __init__(self, engine, params: dict):
         super().__init__()
         self._engine = engine
+        # The run log entry (layers, settings) is read now, on the main
+        # thread, and added to the log only if the run succeeds.
+        self._run_entry = capture_engine_run(engine, params)
         # Snapshots are taken now, on the main thread.
         self._params = {key: snapshot_value(value) for key, value in params.items()}
         self._cancelled = False
@@ -178,6 +183,8 @@ class ComputeWorker(QThread):
             result = self._engine.compute(**params)
             if self._cancelled:
                 raise CancelledByUser()
+            if self._run_entry is not None:
+                RUN_LOG.add(self._run_entry)
             self.finished.emit(result)
         except CancelledByUser:
             self.error.emit(tr("Computation cancelled."))

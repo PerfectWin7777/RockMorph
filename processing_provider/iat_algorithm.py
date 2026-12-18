@@ -35,6 +35,8 @@ from ..core.indices.multicriteria import (
     default_component_scheme,
     relative_active_tectonics,
 )
+from ..core.run_capture import capture_run
+from ..core.run_log import RUN_LOG
 from .base import RockMorphAlgorithm, number_or_none, tr
 
 
@@ -90,9 +92,11 @@ class IatAlgorithm(RockMorphAlgorithm):
         features = list(source.getFeatures(QgsFeatureRequest(),
                                            QgsProcessingFeatureSource.FlagSkipGeometryValidityChecks))
         scores: Dict[str, np.ndarray] = {}
+        schemes: Dict[str, object] = {}
         for name in names:
             values = [number_or_none(f[name]) for f in features]
             scheme = default_component_scheme(name)
+            schemes[name] = scheme.label if scheme is not None else None
             if scheme is None:
                 feedback.pushInfo(tr("{0}: values used as class scores.").format(name))
                 scores[name] = np.array([np.nan if v is None else v for v in values], dtype=float)
@@ -125,4 +129,9 @@ class IatAlgorithm(RockMorphAlgorithm):
             out.setAttributes(attributes)
             sink.addFeature(out, QgsFeatureSink.FastInsert)
             feedback.setProgress(100.0 * (row + 1) / max(1, len(features)))
+        input_layer = self.parameterAsVectorLayer(parameters, self.INPUT, context)
+        RUN_LOG.add(capture_run("iat", {
+            "input_layer": input_layer, "fields": names, "schemes": schemes,
+            "min_components": minimum, "final_classification": IAT_CLASSIFICATION.label},
+            origin="processing", summary={"n_basins": len(features)}))
         return {self.OUTPUT: dest_id}
