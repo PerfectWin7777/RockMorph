@@ -39,7 +39,8 @@ from qgis.PyQt.QtWidgets import (  # type: ignore
 )
 
 from ...core.indices import INDEX_BY_KEY, PRESETS
-from ...core.indices.multicriteria import IAT_CLASSIFICATION, class_scores, relative_active_tectonics
+from ...core.indices.multicriteria import (IAT_CLASSIFICATION, class_scores,
+                                           default_component_scheme, relative_active_tectonics)
 from ...core.indices.spec import Classification, rules
 from ...widgets.index_widgets import ClassificationEditor
 from .common import OutputColumn, SynthesisPanel, TableData, section_label
@@ -73,15 +74,8 @@ def _schemes_for(field_name: str) -> List[Classification]:
 
 def _default_state(field_name: str):
     """Initial scoring of a field: published default, or 'already scores'."""
-    spec = INDEX_BY_KEY.get(field_name)
-    if spec is not None:
-        scheme = spec.classification()
-        if scheme is not None and scheme.is_scored:
-            return scheme
-        scored = [c for c in spec.classifications if c.is_scored]
-        if scored:
-            return scored[0]
-    return ClassificationEditor.NONE_KEY  # e.g. "SL_score": values are scores
+    scheme = default_component_scheme(field_name)
+    return scheme if scheme is not None else ClassificationEditor.NONE_KEY  # e.g. "SL_score": values are scores
 
 
 class IatPanel(SynthesisPanel):

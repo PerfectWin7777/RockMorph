@@ -697,6 +697,21 @@ line and the empty state checked in Qt WebEngine.
 
 **Tests.** `tests/indices/test_section_projection.py` (7 tests): straight line, station distances offset, outer side of a bend, hairpin nearest segment, empty inputs, local metric (geographic and projected), densification.
 
+### QGIS Processing provider
+
+**What.** A provider *RockMorph* (id `rockmorph`) registers four algorithms in the Processing toolbox, so the computations of the article run in batch, in the graphical modeler and from scripts, with parameters that can be saved and replayed:
+
+- `morphometricindices`: any preset of the catalogue (default *Iat – El Hamdouni et al. 2008*) plus extra index keys, with the published default classification of each index. Unknown keys stop the run with their names.
+- `iat`: the Iat from the index fields of any layer. A field named after a catalogue index is scored with its published classes (`default_component_scheme`, now shared with the Iat panel); any other field is read as a class score. Outputs `<field>_iat`, `Iat`, `Iat_class`, `Iat_n`, `Iat_label`. Basin outlines are not checked for validity, since only attributes are read.
+- `riverprofiles`: the Fluvial Toolbox for every basin, with the channel network on, written as a line layer (θ best, ksn, SL, SLk, χ max, knickpoint count, slope–area θ, ks, R², proposed initiation area and `sa_clear`) and a point layer of knickpoints placed along the river (distance from the source, CRS units handled as in the panel).
+- `swathprofile`: one point per station (DEM CRS) with min, max, mean, quartiles, relief, HI, THi and THi*, and two optional tables for the projected streams and points.
+
+**Departures from the panels.** No chart; the Iat uses the published scores without editing (edit them in the panel when needed); the Fluvial algorithm always computes the channel network so that the slope–area law is in the table.
+
+**Bafia check.** The four algorithms run on Bafia (Copernicus 30 m, 4 basins). Iat values match a hand classification of the indices (e.g. Basin_4: SL 45 → 3, AF 57.3 → 2, HI 0.41 → 2, VF 15.4 → 3, Bs 2.14 → 3, Iat 2.6, class 4). The river table repeats the slope–area results of the panel (Basin_4: θ 0.24, R² 0.82, 0.026 km²).
+
+**Tests.** `tests/qgis/test_processing_provider.py` (needs QGIS): registration, key validation, Iat on three basins whose scores are known (including Iat = 2.0, which falls in class 3, 2 ≤ Iat < 2.5). `tests/indices/test_formulas.py::test_iat_default_component_schemes` checks the default scheme of each component without QGIS.
+
 ## 7. Points to decide
 
 1. D-S1/D-S2: SL reach 200 m and 300/500 classes by default (vs GSV 100/300).

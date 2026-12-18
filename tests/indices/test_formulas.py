@@ -268,3 +268,14 @@ def test_ahp_weight_sensitivity():
     flat = {"a": scores["a"], "b": np.full(40, 0.5)}
     rows = weight_sensitivity(flat, {"a": 0.5, "b": 0.5}, "Quantiles", 4)
     assert all(r["changed_class"] == 0 for r in rows)
+
+
+def test_iat_default_component_schemes():
+    """Each Iat component uses its scored El Hamdouni (2008) scheme by default."""
+    from core.indices.multicriteria import IAT_COMPONENTS, default_component_scheme
+    for key in IAT_COMPONENTS:
+        scheme = default_component_scheme(key)
+        assert scheme is not None and scheme.is_scored, key
+    assert default_component_scheme("SL_score") is None
+    # HI class 1 (most active) above 0.5 (El Hamdouni et al., 2008).
+    assert default_component_scheme("HI").classify(0.6)[1] == 1

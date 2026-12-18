@@ -94,6 +94,31 @@ def class_scores(values: Sequence[Optional[float]], classification: Classificati
     return out
 
 
+IAT_COMPONENTS: Tuple[str, ...] = ("SL", "AF", "HI", "VF", "Bs")
+"""Components of the Iat of El Hamdouni et al. (2008), as index keys."""
+
+
+def default_component_scheme(field_name: str) -> Optional[Classification]:
+    """
+    Scored classification used for an Iat component named ``field_name``.
+
+    The published default of the catalogue index of that name when it is
+    scored, else its first scored scheme. None when the field is not a
+    catalogue index or has no scored scheme: its values are then taken as
+    class scores already (e.g. a field ``SL_score``).
+    """
+    from .catalog import INDEX_BY_KEY  # local import: the catalogue is large
+
+    spec = INDEX_BY_KEY.get(field_name)
+    if spec is None:
+        return None
+    scheme = spec.classification()
+    if scheme is not None and scheme.is_scored:
+        return scheme
+    scored = [c for c in spec.classifications if c.is_scored]
+    return scored[0] if scored else None
+
+
 @dataclass
 class IatResult:
     """Iat score, class label/number and number of components per basin."""

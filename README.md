@@ -174,6 +174,25 @@ Restart QGIS, enable **RockMorph** in *Plugins › Manage and Install Plugins �
 
 Each tool has a **?** button that opens its help page.
 
+### Batch processing and the graphical modeler
+
+The main computations are also algorithms of the **Processing toolbox** (provider *RockMorph*),
+so they run in batch, inside a graphical model or from the Python console:
+
+| Algorithm id | What it writes |
+|---|---|
+| `rockmorph:morphometricindices` | basins with the chosen indices, their class and score |
+| `rockmorph:iat` | Iat of El Hamdouni et al. (2008) from the index fields, with each component score |
+| `rockmorph:riverprofiles` | main river per basin (θ, ksn, SL, slope–area law) and its knickpoints |
+| `rockmorph:swathprofile` | one point per station (min, max, mean, quartiles, relief, HI, THi, THi*) and the projected streams and points |
+
+```python
+import processing
+indices = processing.run("rockmorph:morphometricindices", {
+    "DEM": "dem.tif", "BASINS": "basins.gpkg", "PRESET": 0, "OUTPUT": "indices.gpkg"})
+processing.run("rockmorph:iat", {"INPUT": indices["OUTPUT"], "OUTPUT": "iat.gpkg"})
+```
+
 ## Methods and references
 
 Every index and algorithm documents its source in the code and in the tool tooltips. The main ones:
@@ -198,6 +217,8 @@ tests on real data.
   **unit tests on analytic surfaces** — run `python -m pytest tests` (no QGIS needed).
 - Long computations run in background threads with progress and **Cancel**; layers are read
   thread-safely.
+- QGIS tests (`tests/qgis`, skipped without QGIS) check the Processing algorithms against
+  hand-computed Iat values.
 - Checked on real data in projected and geographic CRS (Copernicus DEM, HydroBASINS, HydroRIVERS).
 - Continuous integration: every push and pull request runs the tests (Python 3.9 and 3.12) and
   checks `metadata.txt`; a `v*` tag builds `RockMorph.zip` and attaches it to a GitHub release.
@@ -213,6 +234,7 @@ Bug reports and ideas go to the [issue tracker](https://github.com/PerfectWin777
 base/      shared panel, engine, worker thread, tool registry
 core/      raster I/O, hydrology, sampling, pure index and terrain libraries
 tools/     one folder per tool: engine.py (computation) + panel.py (interface)
+processing_provider/  the same engines as Processing algorithms (batch, modeler)
 web/       chart and 3D pages (Plotly, three.js)
 widgets/   reusable widgets (results window, output selectors, colour ramps)
 docs/      help pages opened by the ? button

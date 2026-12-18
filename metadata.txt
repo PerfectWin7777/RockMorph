@@ -14,6 +14,7 @@ category=Raster
 icon=icon.png
 experimental=True
 deprecated=False
+hasProcessingProvider=yes
 changelog=0.3.0
     - Terrain Derivatives: curvatures, yearly insolation, Swiss hillshade, multi-scale DEV, valley bottoms (MRVBF), Iwahashi-Pike landforms, geomorphons
     - HydroFlow: stream burning, HAND, MFD and D-infinity accumulation, reach ksn of the whole network
