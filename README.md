@@ -117,7 +117,8 @@ and the other way round.
 <img src="docs/images/iat_window.png" width="100%" alt="Iat results window">
 
 Iat of El Hamdouni et al. (2008) from SL, AF, HI, V<sub>f</sub> and B<sub>s</sub>: class map and the
-contribution of each index per basin.
+contribution of each index per basin. With *Uncertainty* on, each basin also gets the 95 % interval
+of its Iat and the probability of each class (see below).
 
 ### Three-point dip and predicted outcrop
 <img src="docs/images/dip_outcrop.png" width="100%" alt="Three-point dip tool in QGIS">
@@ -182,7 +183,7 @@ so they run in batch, inside a graphical model or from the Python console:
 | Algorithm id | What it writes |
 |---|---|
 | `rockmorph:morphometricindices` | basins with the chosen indices, their class and score |
-| `rockmorph:iat` | Iat of El Hamdouni et al. (2008) from the index fields, with each component score |
+| `rockmorph:iat` | Iat of El Hamdouni et al. (2008) from the index fields, with each component score, and optionally its 95 % interval and class probabilities |
 | `rockmorph:riverprofiles` | main river per basin (θ, ksn, SL, slope–area law), its knickpoints and ksn segments, with optional Monte Carlo 95 % intervals |
 | `rockmorph:swathprofile` | one point per station (min, max, mean, quartiles, relief, HI, THi, THi*) and the projected streams and points |
 | `rockmorph:exportmethods` | the Methods paragraph, references, BibTeX and JSON recipe of the runs of the session |
@@ -203,6 +204,18 @@ reports the **95 % interval of every segment ksn** (error bars on the χ-plot, `
 `ksn_hi95`), of the **best concavity**, and for every knickpoint the **share of draws that find it**
 and the 95 % interval of its position. A fixed seed makes the intervals reproducible. Set σ from
 the published accuracy of your DEM.
+
+### Uncertainty of the Iat (Monte Carlo)
+
+A basin whose indices sit near a class bound can change Iat class with a small measurement error.
+In the Iat tool (*Uncertainty* row) and in `rockmorph:iat` (`MC_DRAWS` > 0), every draw adds to each
+measured component a Gaussian error of a given **relative** size (10 % by default; AF is perturbed
+before |AF − 50|), re-scores it with its classification and recomputes the Iat. Each basin gets
+`Iat_lo95` / `Iat_hi95`, the **probability of each class** (`Iat_p1` … `Iat_p4`), its **class
+stability** (`Iat_stab`, probability of the class obtained from the measured values) and, per
+component, the share of draws in which it changes class (`<field>_flip`), which tells which index
+makes a class fragile. A chart stacks the class probabilities of every basin. Components supplied
+as class scores are kept fixed.
 
 ### Methods paragraph, recipe and BibTeX for a paper
 
@@ -265,6 +278,7 @@ tools/     one folder per tool: engine.py (computation) + panel.py (interface)
 processing_provider/  the same engines as Processing algorithms (batch, modeler)
 core/run_log.py, core/methods.py  run log, Methods paragraph, references and BibTeX
 core/indices/uncertainty.py       Monte Carlo uncertainty of river profiles
+core/indices/iat_uncertainty.py   Monte Carlo uncertainty of the Iat (interval, class probabilities)
 web/       chart and 3D pages (Plotly, three.js)
 widgets/   reusable widgets (results window, output selectors, colour ramps)
 docs/      help pages opened by the ? button

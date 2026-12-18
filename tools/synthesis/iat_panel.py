@@ -24,6 +24,11 @@ Choices made here
   to the ``Iat_n`` field so the choice is always visible.
 * Fields not in the catalogue can still be used with user-defined
   thresholds ("Custom thresholds", 3 classes to edit).
+* Optional Monte Carlo uncertainty (core/indices/iat_uncertainty.py): each
+  measured component value gets a relative Gaussian error, is re-scored and
+  the Iat recomputed; the table gains the 95 % interval of the Iat, the
+  probability of each class and the class stability, and a figure shows the
+  class probabilities of every basin.
 
 Authors: RockMorph contributors / Tony
 """
@@ -35,10 +40,11 @@ from typing import Dict, List
 import numpy as np  # type: ignore
 from qgis.PyQt.QtCore import QCoreApplication, Qt  # type: ignore
 from qgis.PyQt.QtWidgets import (  # type: ignore
-    QFormLayout, QLabel, QListWidget, QListWidgetItem, QSpinBox, QVBoxLayout,
+    QDoubleSpinBox, QFormLayout, QLabel, QListWidget, QListWidgetItem, QSpinBox, QVBoxLayout,
 )
 
 from ...core.indices import INDEX_BY_KEY, PRESETS
+from ...core.indices.iat_uncertainty import iat_uncertainty
 from ...core.indices.multicriteria import (IAT_CLASSIFICATION, class_scores,
                                            default_component_scheme, relative_active_tectonics)
 from ...core.indices.spec import Classification, rules
@@ -121,6 +127,29 @@ class IatPanel(SynthesisPanel):
                                           "available components (El Hamdouni et al., 2008)."))
         self.min_components.valueChanged.connect(self._refresh)
         form.addRow(tr("Minimum components"), self.min_components)
+
+        self.mc_draws = QSpinBox()
+        self.mc_draws.setRange(0, 100000)
+        self.mc_draws.setSingleStep(500)
+        self.mc_draws.setValue(0)
+        self.mc_draws.setSpecialValueText(tr("off"))
+        self.mc_draws.setSuffix(tr(" draws"))
+        self.mc_draws.setToolTip(tr("Monte Carlo draws: each component value gets a random error, is "
+                                    "re-scored and the Iat recomputed, to show how firm each class is."))
+        self.mc_error = QDoubleSpinBox()
+        self.mc_error.setRange(0.0, 100.0)
+        self.mc_error.setDecimals(1)
+        self.mc_error.setSingleStep(1.0)
+        self.mc_error.setValue(10.0)
+        self.mc_error.setSuffix(" %")
+        self.mc_error.setToolTip(tr("Standard deviation of the error, in percent of each component "
+                                    "value (applied to AF before |AF − 50|)."))
+        self.mc_error.setEnabled(False)
+        self.mc_draws.valueChanged.connect(lambda n: self.mc_error.setEnabled(n > 0))
+        self.mc_draws.valueChanged.connect(self._refresh)
+        self.mc_error.valueChanged.connect(self._refresh)
+        form.addRow(tr("Uncertainty"), self.mc_draws)
+        form.addRow(tr("Relative error"), self.mc_error)
         layout.addLayout(form)
 
     def _on_layer(self, layer) -> None:
@@ -208,7 +237,9 @@ class IatPanel(SynthesisPanel):
             schemes[name] = state.label if isinstance(state, Classification) else None
         return {"fields": list(fields), "schemes": schemes,
                 "min_components": self.min_components.value(),
-                "final_classification": self.final_editor.classification().label}
+                "final_classification": self.final_editor.classification().label,
+                "uncertainty_draws": self.mc_draws.value(),
+                "relative_error": self.mc_error.value() / 100.0, "uncertainty_seed": 0}
 
     def _compute(self, table: TableData, fields: List[str]):
         scores: Dict[str, np.ndarray] = {}
@@ -236,6 +267,20 @@ class IatPanel(SynthesisPanel):
             OutputColumn("Iat_n", result.n_used, "int", title=tr("Components used")),
             OutputColumn("Iat_label", result.class_label, "text"),
         ]
+        spread = self._uncertainty(table, fields, final)
+        if spread is not None:
+            outputs += [
+                OutputColumn("Iat_lo95", spread.score_low, "double", title=tr("Iat, 2.5th percentile")),
+                OutputColumn("Iat_hi95", spread.score_high, "double", title=tr("Iat, 97.5th percentile")),
+            ]
+            outputs += [OutputColumn(f"Iat_p{k}", spread.class_probability[:, j], "double",
+                                     title=tr("Probability of Iat class {0}").format(k))
+                        for j, k in enumerate(spread.class_numbers)]
+            outputs.append(OutputColumn("Iat_stab", spread.class_stability, "double",
+                                        title=tr("Probability of keeping the measured class")))
+            outputs += [OutputColumn(f"{name}_flip", spread.component_flip[name], "double",
+                                     title=tr("{0}: share of draws changing class").format(name))
+                        for name in fields]
 
         warnings = {}
         for row in range(table.size):
@@ -261,8 +306,70 @@ class IatPanel(SynthesisPanel):
             "note": tr("Each bar stacks the class scores of the components (1 = most active). "
                        "Iat = mean of the scores; basins are sorted by Iat."),
         }]
+        if spread is not None:
+            figures.append(self._probability_figure(spread, final, labels, order))
         counts = {r.score: int(np.sum(result.class_number == r.score)) for r in final.rules}
         summary = tr("Iat computed for {0} of {1} basin(s). Classes: {2}.").format(
             int(np.sum(np.isfinite(result.score))), table.size,
             ", ".join(f"{k}: {v}" for k, v in counts.items()))
+        if spread is not None:
+            unstable = int(np.sum(spread.class_stability < 0.8))
+            summary += " " + tr("Monte Carlo ({0} draws, {1} % error): {2} basin(s) keep their class "
+                                "in less than 80 % of the draws.").format(
+                spread.draws, f"{self.mc_error.value():g}", unstable)
         return outputs, figures, "components", ("Iat_class", rule_list, "Iat"), warnings, summary
+
+    # -- uncertainty -----------------------------------------------------------------
+
+    def _uncertainty(self, table: TableData, fields: List[str], final: Classification):
+        """Monte Carlo spread of the Iat, or None when switched off."""
+        draws = self.mc_draws.value()
+        if draws <= 0:
+            return None
+        values = {name: table.columns[name].tolist() for name in fields}
+        schemes = {name: (state if isinstance(state, Classification) else None)
+                   for name, state in ((n, self._states.get(n)) for n in fields)}
+        return iat_uncertainty(values, schemes, relative_error=self.mc_error.value() / 100.0,
+                               draws=draws, final=final,
+                               min_components=self.min_components.value(), seed=0)
+
+    @staticmethod
+    def _probability_figure(spread, final: Classification, labels: List[str], order) -> dict:
+        """Stacked bars: probability of each Iat class per basin, with the score interval."""
+        palette = ["#c0392b", "#eb6834", "#eda100", "#2a78d6", "#6250d6", "#1baf7a"]
+        data = []
+        for j, rule in enumerate(final.rules):
+            data.append({
+                "type": "bar", "name": rule.label, "x": labels,
+                "y": [None if not np.isfinite(spread.class_probability[i, j])
+                      else round(100.0 * float(spread.class_probability[i, j]), 1) for i in order],
+                "marker": {"color": palette[j % len(palette)], "line": {"color": "#fcfcfb", "width": 1}},
+                "hovertemplate": "%{x}<br>" + rule.label + ": %{y} %<extra></extra>",
+            })
+        data.append({
+            "type": "scatter", "mode": "markers", "name": tr("Iat median (95 % interval)"),
+            "x": labels, "yaxis": "y2",
+            "y": [None if not np.isfinite(spread.score_median[i]) else float(spread.score_median[i])
+                  for i in order],
+            "error_y": {"type": "data", "symmetric": False,
+                        "array": [None if not np.isfinite(spread.score_high[i])
+                                  else float(spread.score_high[i] - spread.score_median[i]) for i in order],
+                        "arrayminus": [None if not np.isfinite(spread.score_low[i])
+                                       else float(spread.score_median[i] - spread.score_low[i]) for i in order],
+                        "color": "#30302e", "thickness": 1.2, "width": 4},
+            "marker": {"color": "#30302e", "size": 7},
+            "hovertemplate": "%{x}<br>Iat %{y:.2f}<extra></extra>",
+        })
+        return {
+            "id": "probability", "title": tr("Iat: class probability by basin"), "data": data,
+            "layout": {"barmode": "stack", "showlegend": True,
+                       "legend": {"orientation": "h", "y": 1.12, "traceorder": "normal"},
+                       "xaxis": {"type": "category", "tickangle": -45, "title": tr("Basins (most active left)")},
+                       "yaxis": {"title": tr("Share of draws (%)"), "range": [0, 100]},
+                       "yaxis2": {"title": "Iat", "overlaying": "y", "side": "right",
+                                  "range": [0.9, 3.1], "showgrid": False}},
+            "note": tr("{0} Monte Carlo draws with a relative error of {1} % on every measured component. "
+                       "Each bar shows how often the basin falls in each Iat class; the dots show the "
+                       "median Iat and its 95 % interval (right axis).").format(
+                spread.draws, f"{100.0 * max(spread.relative_errors.values(), default=0.0):g}"),
+        }

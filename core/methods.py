@@ -500,6 +500,17 @@ def _iat(entry: RunEntry) -> Tuple[str, List[Reference]]:
             f"requiring at least {_number(minimum)} valid component{'s' if minimum != 1 else ''} "
             "per basin, "
             "and classified into four classes of relative tectonic activity.")
+    draws = int(p.get("uncertainty_draws") or 0)
+    if draws > 0:
+        error = float(p.get("relative_error") or 0.0) * 100.0
+        text += (f" To assess how robust each class is, every component value received an "
+                 f"independent Gaussian error with a standard deviation of {_number(error)} % "
+                 f"of the value (applied to AF before its deviation from 50), was re-classified "
+                 f"and the Iat recomputed in {_number(draws)} Monte Carlo draws (random seed "
+                 f"{_number(int(p.get('uncertainty_seed') or 0))}); we report the 2.5th–97.5th "
+                 "percentile interval of the Iat, the probability of each class and the "
+                 "probability that a basin keeps the class obtained from the measured values. "
+                 "Components supplied as class scores were kept fixed.")
     return text, [R["elhamdouni2008"]]
 
 

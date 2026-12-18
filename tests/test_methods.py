@@ -194,3 +194,14 @@ def test_monte_carlo_sentence_and_reference():
     assert any("Hunter" in r.text() for r in reference_list([entry]))
     independent = methods_text([fluvial_entry(uncertainty_draws=100, correlation_length_m=0.0)])
     assert "independent from one point to the next" in independent
+
+
+def test_iat_monte_carlo_sentence():
+    base = {"fields": ["SL", "HI"], "min_components": 1,
+            "schemes": {"SL": "El Hamdouni et al. (2008) – Iat", "HI": "El Hamdouni et al. (2008) – Iat"}}
+    plain = methods_text([RunEntry("iat", parameters=dict(base))])
+    assert "Monte Carlo" not in plain
+    text = methods_text([RunEntry("iat", parameters=dict(base, uncertainty_draws=1000,
+                                                         relative_error=0.1, uncertainty_seed=4))])
+    assert "1000 Monte Carlo draws" in text and "10 % of the value" in text
+    assert "random seed 4" in text and "probability of each class" in text

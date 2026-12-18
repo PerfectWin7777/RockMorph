@@ -28,6 +28,7 @@ from qgis.core import (  # type: ignore
     QgsProcessingParameterNumber,
 )
 
+from ..core.indices.iat_uncertainty import iat_uncertainty
 from ..core.indices.multicriteria import (
     IAT_CLASSIFICATION,
     IAT_COMPONENTS,
@@ -53,11 +54,19 @@ class IatAlgorithm(RockMorphAlgorithm):
             "after a catalogue index (SL, AF, HI, VF, Bs…) are scored with its published "
             "classes; any other field is taken as a class score already. The output keeps the "
             "input fields and adds <field>_iat, Iat, Iat_class, Iat_n (components used) and "
-            "Iat_label.")
+            "Iat_label. With Monte Carlo draws > 0, every component value receives a Gaussian "
+            "error of the given relative size, is re-scored and the Iat recomputed; the output "
+            "then also holds Iat_lo95 and Iat_hi95 (95 % interval of the score), Iat_p1 to "
+            "Iat_p4 (probability of each class), Iat_stab (probability of the class computed "
+            "from the measured values) and <field>_flip (share of draws where the component "
+            "changes class). Components already given as class scores are kept fixed.")
 
     INPUT = "INPUT"
     FIELDS = "FIELDS"
     MIN_COMPONENTS = "MIN_COMPONENTS"
+    MC_DRAWS = "MC_DRAWS"
+    RELATIVE_ERROR = "RELATIVE_ERROR"
+    MC_SEED = "MC_SEED"
     OUTPUT = "OUTPUT"
 
     def initAlgorithm(self, config=None) -> None:
@@ -70,6 +79,15 @@ class IatAlgorithm(RockMorphAlgorithm):
         self.addParameter(QgsProcessingParameterNumber(
             self.MIN_COMPONENTS, tr("Minimum number of scored components"),
             QgsProcessingParameterNumber.Integer, defaultValue=1, minValue=1))
+        self.addParameter(QgsProcessingParameterNumber(
+            self.MC_DRAWS, tr("Monte Carlo draws for the uncertainty (0 = off)"),
+            QgsProcessingParameterNumber.Integer, defaultValue=0, minValue=0, maxValue=100000))
+        self.addParameter(QgsProcessingParameterNumber(
+            self.RELATIVE_ERROR, tr("Relative error of the component values (%)"),
+            QgsProcessingParameterNumber.Double, defaultValue=10.0, minValue=0.0, maxValue=100.0))
+        self.addParameter(QgsProcessingParameterNumber(
+            self.MC_SEED, tr("Random seed"), QgsProcessingParameterNumber.Integer,
+            defaultValue=0, minValue=0))
         self.addParameter(QgsProcessingParameterFeatureSink(self.OUTPUT, tr("Iat")))
 
     def processAlgorithm(self, parameters, context, feedback):
@@ -91,11 +109,19 @@ class IatAlgorithm(RockMorphAlgorithm):
         # digitised basins) must not stop it, so the geometry check is off.
         features = list(source.getFeatures(QgsFeatureRequest(),
                                            QgsProcessingFeatureSource.FlagSkipGeometryValidityChecks))
+        draws = self.parameterAsInt(parameters, self.MC_DRAWS, context)
+        relative_error = self.parameterAsDouble(parameters, self.RELATIVE_ERROR, context) / 100.0
+        seed = self.parameterAsInt(parameters, self.MC_SEED, context)
+
         scores: Dict[str, np.ndarray] = {}
         schemes: Dict[str, object] = {}
+        raw: Dict[str, list] = {}
+        scheme_objects: Dict[str, object] = {}
         for name in names:
             values = [number_or_none(f[name]) for f in features]
+            raw[name] = values
             scheme = default_component_scheme(name)
+            scheme_objects[name] = scheme
             schemes[name] = scheme.label if scheme is not None else None
             if scheme is None:
                 feedback.pushInfo(tr("{0}: values used as class scores.").format(name))
@@ -104,11 +130,21 @@ class IatAlgorithm(RockMorphAlgorithm):
                 feedback.pushInfo(tr("{0}: scored with '{1}'.").format(name, scheme.label))
                 scores[name] = class_scores(values, scheme)
         result = relative_active_tectonics(scores, IAT_CLASSIFICATION, minimum)
+        spread = None
+        if draws > 0:
+            spread = iat_uncertainty(raw, scheme_objects, relative_error=relative_error,
+                                     draws=draws, final=IAT_CLASSIFICATION,
+                                     min_components=minimum, seed=seed)
 
         fields = QgsFields(source.fields())
         added: List[QgsField] = [QgsField(f"{n}_iat", QVariant.Double) for n in names]
         added += [QgsField("Iat", QVariant.Double), QgsField("Iat_class", QVariant.Int),
                   QgsField("Iat_n", QVariant.Int), QgsField("Iat_label", QVariant.String)]
+        if spread is not None:
+            added += [QgsField("Iat_lo95", QVariant.Double), QgsField("Iat_hi95", QVariant.Double)]
+            added += [QgsField(f"Iat_p{k}", QVariant.Double) for k in spread.class_numbers]
+            added += [QgsField("Iat_stab", QVariant.Double)]
+            added += [QgsField(f"{n}_flip", QVariant.Double) for n in names]
         for field in added:
             fields.append(field)
         sink, dest_id = self.parameterAsSink(parameters, self.OUTPUT, context, fields,
@@ -126,12 +162,19 @@ class IatAlgorithm(RockMorphAlgorithm):
             score = number_or_none(result.score[row])
             attributes += [score, None if score is None else int(result.class_number[row]),
                            int(result.n_used[row]), result.class_label[row]]
+            if spread is not None:
+                attributes += [number_or_none(spread.score_low[row]),
+                               number_or_none(spread.score_high[row])]
+                attributes += [number_or_none(p) for p in spread.class_probability[row]]
+                attributes += [number_or_none(spread.class_stability[row])]
+                attributes += [number_or_none(spread.component_flip[n][row]) for n in names]
             out.setAttributes(attributes)
             sink.addFeature(out, QgsFeatureSink.FastInsert)
             feedback.setProgress(100.0 * (row + 1) / max(1, len(features)))
         input_layer = self.parameterAsVectorLayer(parameters, self.INPUT, context)
         RUN_LOG.add(capture_run("iat", {
             "input_layer": input_layer, "fields": names, "schemes": schemes,
-            "min_components": minimum, "final_classification": IAT_CLASSIFICATION.label},
+            "min_components": minimum, "final_classification": IAT_CLASSIFICATION.label,
+            "uncertainty_draws": draws, "relative_error": relative_error, "uncertainty_seed": seed},
             origin="processing", summary={"n_basins": len(features)}))
         return {self.OUTPUT: dest_id}
