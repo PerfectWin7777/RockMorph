@@ -183,6 +183,10 @@ class BasinContext:
     right_bank_area_m2: Optional[float] = None
     sections: Optional[List[TransverseSection]] = None
     cross_profiles: Optional[List[CrossProfile]] = None
+    # Every channel cell of the basin for the χ–z plot ("chi_network"); a
+    # ``chi_network.ChannelNetwork``, typed loosely to keep this module free
+    # of imports between sibling modules.
+    chi_network: Optional[object] = None
 
     # -- diagnostics ---------------------------------------------------------
     warnings: List[str] = field(default_factory=list)

@@ -213,7 +213,7 @@
                 line: {
                     color: data.style.z_profile.color,
                     width: data.style.z_profile.width,
-                    dash: data.style.z_profile.shape
+                    dash: data.style.z_profile.dash
                 },
                 yaxis: 'y',
                 hovertemplate:
@@ -233,7 +233,7 @@
                     line: {
                         color: data.style.equil.color,
                         width: data.style.equil.width,
-                        dash: data.style.equil.shape,
+                        dash: data.style.equil.dash,
                     },
                     yaxis: 'y',
                     hovertemplate:
@@ -267,7 +267,7 @@
                     line: {
                         color: sl_color,
                         width: data.style.sl_index.width,
-                        dash: data.style.sl_index.shape
+                        dash: data.style.sl_index.dash
                     },
                     yaxis: 'y2',
                     hovertemplate: sl_name + ': %{y:.2f}<extra></extra>',
@@ -424,6 +424,34 @@
                     data.highlight_fids.indexOf(r.fid) !== -1;
                 var opacity = isHighlighted ? 1.0 : 0.25;
 
+                // ── Every channel of the basin (DEM network), behind ──
+                // One trace of short cell-to-parent segments separated by
+                // null, whatever the number of channels.
+                var net = r.chi_network;
+                if (data.show_network_chi && net && net.parent && net.parent.length) {
+                    var nx = [], ny = [];
+                    for (var k = 0; k < net.parent.length; k++) {
+                        var p = net.parent[k];
+                        if (p < 0) continue;
+                        nx.push(net.chi[k], net.chi[p], null);
+                        ny.push(net.z[k], net.z[p], null);
+                    }
+                    traces.push({
+                        x: nx, y: ny,
+                        name: r.label + ' — all channels',
+                        type: nx.length > 60000 ? 'scattergl' : 'scatter',
+                        mode: 'lines',
+                        line: {
+                            color: data.style.network_chi ? data.style.network_chi.color : '#9aa5ad',
+                            width: data.style.network_chi ? data.style.network_chi.width : 0.8,
+                            dash: (data.style.network_chi && data.style.network_chi.dash) || 'solid'
+                        },
+                        opacity: opacity * 0.8,
+                        yaxis: 'y',
+                        hoverinfo: 'skip',
+                    });
+                }
+
                 // ── Z vs chi curve ────────────────────────────────────
                 traces.push({
                     x: r.chi,
@@ -434,7 +462,7 @@
                     line: {
                         color: data.style.chi_curve.color,
                         width: isHighlighted ? data.style.chi_curve.width : data.style.chi_curve.width * 0.75,
-                        dash: data.style.chi_curve.shape
+                        dash: data.style.chi_curve.dash
                     },
                     opacity: opacity,
                     yaxis: 'y',
@@ -455,7 +483,7 @@
                         line: {
                             color: data.style.ksn_profile.color,
                             width: data.style.ksn_profile.width,
-                            dash: data.style.ksn_profile.shape
+                            dash: data.style.ksn_profile.dash
                         },
                         opacity: opacity * 0.7,
                         yaxis: 'y2',
@@ -477,7 +505,7 @@
                             line: {
                                 color: data.style.ksn_seg.color,
                                 width: data.style.ksn_seg.width,
-                                dash: data.style.ksn_seg.shape
+                                dash: data.style.ksn_seg.dash
                             },
                             opacity: opacity,
                             yaxis: 'y2',
@@ -561,9 +589,11 @@
                         type: 'scatter',
                         mode: 'lines',
                         line: {
-                            color: data.style.equil_chi.color,
-                            width: data.style.equil_chi.width,
-                            dash: data.style.equil_chi.shape,
+                            // The panel has one "Equilibrium" style for both
+                            // views; there is no equil_chi entry in it.
+                            color: (data.style.equil_chi || data.style.equil).color,
+                            width: (data.style.equil_chi || data.style.equil).width,
+                            dash: (data.style.equil_chi || data.style.equil).dash,
                         },
                         opacity: opacity,
                         yaxis: 'y',

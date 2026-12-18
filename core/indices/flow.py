@@ -174,6 +174,49 @@ def flow_accumulation(filled: np.ndarray, receiver: np.ndarray, mask: np.ndarray
     return np.asarray(acc, dtype=np.float64).reshape(mask.shape)
 
 
+def basin_flow(dem: np.ndarray, mask: np.ndarray,
+               cell_size: float) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """
+    Filled DEM, D8 receivers and accumulation of one basin, routed like the
+    whole DEM.
+
+    Parameters
+    ----------
+    dem       : 2-D elevation window (m) holding the basin and a margin; NaN
+                where the DEM has no data.
+    mask      : 2-D boolean array, True for the cells of the basin.
+    cell_size : cell size (m).
+
+    Returns
+    -------
+    ``(filled, receiver, accumulation)``: filled elevations (NaN outside the
+    mask), flat int64 receivers (-1 outside the mask and at the basin's
+    outlets) and the accumulation in cells (0 outside the mask).
+
+    Why the whole window is filled
+    ------------------------------
+    A basin polygon usually comes from a global routing of the DEM. Filling
+    only the cells of the polygon seeds the flood with every border cell, so
+    a border cell lower than the true outlet (a closed hollow on the divide,
+    a noisy floodplain cell) becomes a second outlet and steals the area
+    draining to it; on Copernicus GLO-30 around Bafia this cut off up to 43 %
+    of a basin. Filling the window first reproduces the global routing; the
+    receivers are then cut at the polygon border, so a cell whose water
+    leaves the polygon is an outlet of the basin.
+    """
+    valid = np.isfinite(dem)
+    filled = priority_flood_fill(dem, valid)
+    receiver = d8_receivers(filled, valid, cell_size)
+    inside = mask.ravel() & valid.ravel()
+    keep = inside & (receiver >= 0)
+    keep[keep] = inside[receiver[keep]]
+    receiver = np.where(keep, receiver, -1)
+    basin_mask = inside.reshape(mask.shape)
+    filled = np.where(basin_mask, filled, np.nan)
+    accumulation = flow_accumulation(filled, receiver, basin_mask)
+    return filled, receiver, accumulation
+
+
 def donors_csr(receiver: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
     """
     Invert the receiver array into a compressed donor list.

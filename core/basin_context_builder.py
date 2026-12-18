@@ -55,13 +55,15 @@ from .indices.context import (
     TerrainWindow, TransverseSection,
 )
 from .indices.flow import (
-    d8_receivers, flow_accumulation, horn_slope, network_from_segments,
-    priority_flood_fill, step_lengths, strahler_network, trunk_stream,
+    basin_flow, horn_slope, network_from_segments, step_lengths, strahler_network,
+    trunk_stream,
 )
+from .indices.chi_network import extract_channel_network
 from .indices.profiles import bilinear_sample
 
 # Requirements that need flow routing on the basin.
-FLOW_REQUIREMENTS = {"terrain", "channel", "network", "asymmetry", "sections", "valley"}
+FLOW_REQUIREMENTS = {"terrain", "channel", "network", "asymmetry", "sections", "valley",
+                     "chi_network"}
 
 # Below this fraction of the polygon area covered by valid DEM cells, the
 # basin is flagged (cells partly inside the polygon make ~1-2 % differences
@@ -366,9 +368,9 @@ class BasinContextBuilder:
     def _flow_products(self, ctx, geometry, dem, mask, gt) -> None:
         cell = self.dem.cell_size
         rows, cols = dem.shape
-        filled = priority_flood_fill(dem, mask)
-        receivers = d8_receivers(filled, mask, cell)
-        accumulation = flow_accumulation(filled, receivers, mask)
+        # Routed over the whole window, then cut at the polygon border: see
+        # basin_flow for why filling the polygon alone creates false outlets.
+        filled, receivers, accumulation = basin_flow(dem, mask, cell)
         req = self.options.requirements
 
         if "terrain" in req:
@@ -396,6 +398,12 @@ class BasinContextBuilder:
 
         if "network" in req:
             ctx.network = self._network(ctx, geometry, filled, receivers, accumulation, mask, gt)
+        if "chi_network" in req:
+            ctx.chi_network = extract_channel_network(
+                filled, receivers, accumulation, mask, cell,
+                self.options.channel_threshold_m2, gt)
+            if ctx.chi_network is None:
+                ctx.warnings.append("No channel exceeds the channel-initiation area in this basin.")
         if ctx.channel is None:
             return
         if "asymmetry" in req:

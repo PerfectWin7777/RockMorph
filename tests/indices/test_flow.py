@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 from core.indices.flow import (
-    d8_receivers, flow_accumulation, network_from_segments, priority_flood_fill,
+    basin_flow, d8_receivers, flow_accumulation, network_from_segments, priority_flood_fill,
     strahler_network, trunk_stream,
 )
 
@@ -99,3 +99,51 @@ def test_right_of_polyline_follows_flow_direction():
     line = np.array([[0.0, 0.0], [5.0, 0.0], [10.0, 0.0]])
     pts = np.array([[3.0, -2.0], [3.0, 2.0], [12.0, -1.0]])
     assert right_of_polyline(pts, line).tolist() == [True, False, True]
+
+
+def basin_with_low_border_cell():
+    """
+    Valley draining east through one outlet, inside a rectangular basin whose
+    north border holds a closed pit lower than the outlet. Outside the basin
+    the ground is high, except the valley floor that continues eastwards.
+    """
+    rows, cols = 12, 22
+    r, c = np.indices((rows, cols), dtype=float)
+    dem = np.full((rows, cols), 200.0)
+    mask = np.zeros((rows, cols), bool)
+    mask[2:10, 2:20] = True
+    dem[mask] = (100.0 + (19 - c) + 2.0 * np.abs(r - 5))[mask]
+    dem[5, 20:] = [99.9, 99.8]
+    dem[2, 6] = 95.0
+    return dem, mask
+
+
+def test_border_pit_is_not_a_second_outlet():
+    """
+    The basin drains through a single outlet even when a border cell lies
+    below it: filling the whole DEM window, as the global routing that drew
+    the basin did, routes the pit into the valley (the basin-border flood
+    made the pit an outlet and stole the area around it).
+    """
+    dem, mask = basin_with_low_border_cell()
+    filled, receivers, accumulation = basin_flow(dem, mask, 30.0)
+    outlets = np.flatnonzero((receivers == -1) & mask.ravel())
+    assert outlets.tolist() == [5 * dem.shape[1] + 19]
+    assert accumulation.max() == mask.sum()
+    assert np.isnan(filled[~mask]).all()
+    assert (receivers[~mask.ravel()] == -1).all()
+
+    border_filled = priority_flood_fill(dem, mask)
+    border_receivers = d8_receivers(border_filled, mask, 30.0)
+    assert border_receivers[2 * dem.shape[1] + 6] == -1  # the old behaviour
+
+
+def test_basin_flow_keeps_water_inside_the_mask():
+    """A cell whose window-wide receiver lies outside the basin becomes an outlet."""
+    dem, mask = basin_with_low_border_cell()
+    mask[5, 19] = False  # cut the valley outlet off the basin
+    _, receivers, accumulation = basin_flow(dem, mask, 30.0)
+    inside = mask.ravel()
+    targets = receivers[inside & (receivers >= 0)]
+    assert inside[targets].all()
+    assert accumulation[mask].sum() >= mask.sum()

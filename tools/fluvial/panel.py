@@ -53,6 +53,7 @@ from ...base.base_panel import BasePanel, ComputeWorker
 from ...core.exporter import RockMorphExporter
 from ...widgets.export_group import RockMorphExportGroup
 from .style_manager import FluvialStyleWidget
+from .chi_network import refresh_payload_chi
 from .engine import MIN_SEGMENT_PTS, FluvialEngine
 
 
@@ -320,9 +321,11 @@ class FluvialPanel(BasePanel):
         self.best_theta_label = QLabel("—")
         self.best_theta_label.setToolTip(tr(
             "<b>Best concavity (Perron & Royden, 2013):</b><br>"
-            "θ between 0.05 and 0.95 for which the χ–z profile of the active basin "
+            "θ between 0.10 and 0.90 for which the χ–z profile of the active basin "
             "is the most linear (highest R²). Knickpoints lower the R² for every θ, "
-            "so trust it most on profiles without strong breaks."))
+            "so trust it most on profiles without strong breaks.<br>"
+            "With <i>All channels</i>, the second value is the θ that puts every "
+            "channel of the basin on one χ–z line."))
         self.apply_best_theta_btn = QPushButton(tr("Apply"))
         self.apply_best_theta_btn.setEnabled(False)
         self.apply_best_theta_btn.setToolTip(tr("Set θ ref to the best concavity of the active basin."))
@@ -343,6 +346,33 @@ class FluvialPanel(BasePanel):
             "dimensionless Chi-axis."
         ))
         param_layout.addRow(tr("A₀ reference:"), self.a0_spin)
+
+        # Every channel of the basin in χ–z: D8 network of the DEM inside the
+        # basin polygon (Perron & Royden, 2013; GSV-Studio Rivers studio).
+        network_row = QWidget()
+        network_layout = QHBoxLayout(network_row)
+        network_layout.setContentsMargins(0, 0, 0, 0)
+        network_layout.setSpacing(6)
+        self.network_check = QCheckBox(tr("All channels"))
+        self.network_check.setToolTip(tr(
+            "<b>All channels in χ–z:</b><br>"
+            "Extracts every channel of each basin from the DEM (D8 cells draining "
+            "at least the given area) and draws them behind the main river on the "
+            "chi-plot. In steady state with the right θ, tributaries fall on the "
+            "trunk-stream line; a tributary above or below it points to a "
+            "knickpoint, a lithological contrast or a capture."))
+        self.network_threshold_spin = QDoubleSpinBox()
+        self.network_threshold_spin.setRange(0.01, 1000.0)
+        self.network_threshold_spin.setDecimals(2)
+        self.network_threshold_spin.setValue(1.0)
+        self.network_threshold_spin.setSuffix(" km²")
+        self.network_threshold_spin.setToolTip(tr(
+            "Channel-initiation drainage area of the DEM network."))
+        self.network_threshold_spin.setEnabled(False)
+        self.network_check.toggled.connect(self.network_threshold_spin.setEnabled)
+        network_layout.addWidget(self.network_check)
+        network_layout.addWidget(self.network_threshold_spin, stretch=1)
+        param_layout.addRow(tr("χ network:"), network_row)
 
         # --- ksn Method Selection ---
         self.ksn_method_combo = QComboBox()
@@ -486,9 +516,10 @@ class FluvialPanel(BasePanel):
         self.chk_ksn_segs    = QCheckBox(tr("k_sn segments (bars)"))
         self.chk_equil_chi   = QCheckBox(tr("Equilibrium line (mean k_sn)"))
         self.chk_knick_chi   = QCheckBox(tr("Knickpoints"))
+        self.chk_network_chi = QCheckBox(tr("All channels (DEM network)"))
         
-        for chk in (self.chk_ksn_profile, self.chk_ksn_segs, 
-                    self.chk_equil_chi, self.chk_knick_chi):
+        for chk in (self.chk_ksn_profile, self.chk_ksn_segs,
+                    self.chk_equil_chi, self.chk_knick_chi, self.chk_network_chi):
             cg.addWidget(chk)
             if chk != self.chk_equil_chi:
                chk.setChecked(True)
@@ -503,8 +534,8 @@ class FluvialPanel(BasePanel):
         # Connect all checkboxes/radios to a single refresh slot
         for chk in (self.chk_equil, self.chk_knick_long, self.chk_sl_invert,
                     self.btn_sl_none, self.btn_sl_raw, self.btn_slk,
-                    self.chk_ksn_profile, self.chk_ksn_segs, 
-                    self.chk_equil_chi, self.chk_knick_chi):
+                    self.chk_ksn_profile, self.chk_ksn_segs,
+                    self.chk_equil_chi, self.chk_knick_chi, self.chk_network_chi):
             if isinstance(chk, QCheckBox):
                 chk.stateChanged.connect(self._on_layer_toggled)
             else:
@@ -684,6 +715,8 @@ class FluvialPanel(BasePanel):
             r["ksn_segments"] = self._engine._compute_ksn_segments(
                 chi, elev, slope, area, theta_ref, knickpoints, ksn_method, a0
             )
+            if r.get("chi_network"):
+                refresh_payload_chi(r["chi_network"], theta_ref, a0)
 
         self._refresh_tree()
         self._update_stats()
@@ -722,6 +755,8 @@ class FluvialPanel(BasePanel):
             "n_knickpoints": self.n_knick_spin.value(),
             "smooth":        self.smooth_spin.value(),
             "ksn_method":    self.ksn_method_combo.currentData(),
+            "chi_network":   self.network_check.isChecked(),
+            "network_threshold_km2": self.network_threshold_spin.value(),
         }
 
         self.compute_btn.setEnabled(False)
@@ -850,6 +885,12 @@ class FluvialPanel(BasePanel):
         text = f"{theta:.2f}  (R² {result.get('theta_best_r2', 0):.3f})"
         if result.get("theta_best_at_bound"):
             text += tr("  — at the search limit, not constrained")
+        network = result.get("chi_network") or {}
+        if network.get("theta_best") is not None:
+            text += tr("  · all channels {0:.2f} (R² {1:.3f})").format(
+                network["theta_best"], network.get("theta_best_r2") or 0.0)
+            if network.get("theta_best_at_bound"):
+                text += tr(", at the limit")
         self.best_theta_label.setText(text)
         self.apply_best_theta_btn.setEnabled(abs(theta - self.theta_slider.value() / 100.0) > 1e-6)
 
@@ -983,6 +1024,12 @@ class FluvialPanel(BasePanel):
             r_clean = r.copy()
             if "geom" in r_clean:
                 del r_clean["geom"] # delete geometry to reduce payload size
+            # The chart only needs χ, z and the tree of the DEM network; the
+            # areas and steps stay in Python for the θ slider.
+            network = r_clean.pop("chi_network", None)
+            if (network and network.get("n_cells") and self._view_mode == "chi"
+                    and self.chk_network_chi.isChecked()):
+                r_clean["chi_network"] = {key: network[key] for key in ("chi", "z", "parent")}
             clean_display.append(r_clean)
 
         payload = {
@@ -1001,6 +1048,7 @@ class FluvialPanel(BasePanel):
             "show_ksn_segs":    self.chk_ksn_segs.isChecked(),
             "show_equil_chi":   self.chk_equil_chi.isChecked(),
             "show_knick_chi":   self.chk_knick_chi.isChecked(),
+            "show_network_chi": self.chk_network_chi.isChecked(),
 
             "style":           self.style_manager.get_style_config(),
         }

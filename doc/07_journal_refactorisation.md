@@ -561,6 +561,63 @@ THi goes from 0.643 (w = 0.59, relief ratio 0.13) to 0.741, THi* reaches
 0.901 = (0.742 − 0.2)/0.6 at full relief; the chart and the CSV export were
 checked in Qt WebEngine and on the panel.
 
+### Every channel of the basin in the χ–z plot (Fluvial Toolbox)
+
+The chi-plot showed only the main river of the user's vector layer. The
+standard check of a concavity θ is to draw *every* channel of the basin:
+with the right θ, all tributaries fall on the trunk's χ–z line (Perron &
+Royden 2013, *ESPL* 38, 570–576, doi:10.1002/esp.3302; Mudd et al. 2014,
+*JGR Earth Surface* 119, 138–152, doi:10.1002/2013JF002981).
+
+* `core/indices/chi_network.py` (pure NumPy, tested without QGIS):
+  `extract_channel_network` keeps the D8 cells whose drainage area reaches
+  the channel-initiation threshold and that drain to the basin outlet, as a
+  tree ordered from the outlet; `network_chi` integrates χ with the
+  trapezoid rule (vectorised pointer jumping, no Python loop over cells);
+  `network_best_concavity` scans θ = 0.10–0.90 by 0.01 and keeps the θ whose
+  single χ–z line through all channel cells has the best R².
+* GSV-Studio integrated χ cell by cell with the area of the upstream cell
+  (rectangle rule); the trapezoid rule used here is exact for an area that
+  varies linearly along a step, and gives the same value on a constant area.
+* The Fluvial Toolbox has a "χ network: All channels" option with its own
+  threshold (km², default 1). The network moves with the θ slider like the
+  main river, the chi view has an "All channels (DEM network)" layer with its
+  own style, and the best-θ line also reports the θ of all channels. The
+  chart draws the network as one trace of cell → parent segments (WebGL above
+  60 000 points).
+
+**Flow routing of a basin (fix, affects every basin tool).** The basin
+builder filled the DEM inside the polygon only, seeding Priority-Flood with
+every border cell. A border cell lower than the true outlet (a hollow on the
+divide, a noisy floodplain cell) then became a second outlet and took the
+area draining to it: on Copernicus GLO-30 around Bafia, two of four basins
+lost 15 % and 43 % of their area, and their "trunk stream" was a tributary.
+`core/indices/flow.py::basin_flow` now fills the whole DEM window, as the
+global routing that drew the basin did, routes D8 there and cuts the
+receivers at the polygon border (a cell whose water leaves the polygon is an
+outlet). The trunk stream, the Strahler network, the asymmetry and the
+sections of the basin-indices tool use the same routing.
+
+**Chart fixes found on the way.** `web/fluvial.html` read the dash style of
+every line from `style.shape`, but the style rows give `dash`: every line was
+drawn solid whatever the user chose. The equilibrium line of the chi view
+read a style `equil_chi` that does not exist and stopped the drawing of the
+chart; it now falls back to the longitudinal `equil` style.
+
+**Tests.** `tests/indices/test_chi_network.py` (θ = 0 gives the distance to
+the outlet; constant area; one trapezoid step; a random steady-state tree
+returns θ = 0.55 with R² = 1; V valley: one outlet, parents first, χ and z
+grow upstream; a valley draining elsewhere is left out; too high a
+threshold). `tests/indices/test_flow.py` (a border pit lower than the outlet
+is no longer an outlet; water leaving the polygon makes an outlet). Headless
+QGIS on four Bafia basins (Copernicus GLO-30 reprojected to UTM 32N, 30 m,
+118–246 km², threshold 1 km²): 2 700–5 200 channel cells per basin in 8 s;
+χ of the network's trunk against the χ of the vector main river at the same
+distance from the outlet: median difference 0.02–0.05 (χ ≈ 12–18 m at the
+head), the largest at junctions where the area jumps; the panel, the θ
+slider and the chart (network trace, dash styles, equilibrium line) checked
+in Qt WebEngine.
+
 ## 7. Points to decide
 
 1. D-S1/D-S2: SL reach 200 m and 300/500 classes by default (vs GSV 100/300).

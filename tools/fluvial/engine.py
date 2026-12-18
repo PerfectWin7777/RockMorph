@@ -157,6 +157,7 @@ from ...core.indices.profiles import (
     best_concavity, chi_coordinate, linear_fit, segment_breakpoints, sl_reaches,
 )
 from ...core.processing_ids import grass_id
+from .chi_network import compute_chi_networks
 from ...core.utils import smooth_data
 
 
@@ -260,6 +261,15 @@ class FluvialEngine(BaseEngine):
           (Robust, insensitive to DEM noise, ideal for visualization)
         • "regression" — Analytical: OLS regression on log(S) vs. log(A)
           (Solves for local θ_local; more complex but scientifically detailed)
+
+    chi_network    : bool (default: False)
+        Also extract every channel of each basin from the DEM (D8 cells
+        draining at least ``network_threshold_km2``) and return it in
+        ``result["chi_network"]`` for the χ–z plot, with the θ that makes
+        the whole network most collinear (Perron & Royden 2013).
+
+    network_threshold_km2 : float (default: 1.0)
+        Channel-initiation drainage area of that network (km²).
 
     progress_callback : callable | None
         Optional progress function: progress_cb(percent, message).
@@ -428,6 +438,27 @@ class FluvialEngine(BaseEngine):
                 traceback.print_exc()
                 skipped.append((fid, str(e)))
                 warnings.append(tr(f"Basin '{label}' (FID {fid}): error — {e}"))
+
+        # ── Step 4 : every channel of each basin in χ–z (optional) ───
+        if kwargs.get("chi_network") and results:
+            if progress_cb:
+                progress_cb(96, tr("Extracting the channel network of each basin..."))
+            threshold_m2 = float(kwargs.get("network_threshold_km2", 1.0)) * 1.0e6
+            try:
+                networks = compute_chi_networks(
+                    dem_layer, basin_layer, [r["fid"] for r in results],
+                    threshold_m2, theta_ref, a0,
+                )
+            except (RuntimeError, IOError, ValueError) as error:
+                warnings.append(tr(f"Channel network in χ–z unavailable: {error}"))
+                networks = {}
+            for r in results:
+                network = networks.get(int(r["fid"]))
+                if network is None:
+                    continue
+                for message in network.pop("warnings", []):
+                    warnings.append(tr(f"Basin '{r['label']}' (FID {r['fid']}): {message}"))
+                r["chi_network"] = network
 
         if progress_cb:
             progress_cb(100, tr("Done."))
