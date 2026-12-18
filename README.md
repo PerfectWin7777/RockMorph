@@ -62,21 +62,22 @@ the Copernicus GLO-30 DEM of the Sierra Nevada (Spain), HydroBASINS and HydroRIV
 |---|---|---|
 | **Topography** | **Terrain Derivatives** | Slope, aspect, hillshade (standard, multidirectional, Igor), TPI, TRI, positive/negative openness, sky-view factor, sky illumination, local dominance; **curvatures** (profile, plan, mean, Gaussian, kmin, kmax), **yearly relative insolation**, **Swiss hillshade**, **multi-scale DEV**, **valley bottoms (MRVBF)**, **Iwahashi & Pike landforms**, **geomorphons** |
 | | **Topographic Profiles** | Profiles along lines or drawn on the map, **serial cross-sections** (stacked), crossings with faults or contacts, main river of a basin, 2D ↔ map hover link, 3D view |
-| | **Swath Profile** | Min / max / mean / quartiles envelope and local relief along an axis, 3D swath block linked to the map |
+| | **Swath Profile** | Min / max / mean / quartiles envelope and local relief along an axis, **transverse hypsometric index THi and THi\***, **projected section** of channels and points, 3D swath block linked to the map |
 | | **Hypsometric Curve** | Hypsometric curve and integral per basin |
 | | **Watershed Subdivision** | Basins from outlets, sub-basins by stream order, polygon tracing |
 | **Fluvial** | **HydroFlow Routing** | Sink filling, **stream burning** of a mapped network, ordered network (Strahler, Horton, Shreve), **HAND**, **MFD** and **D∞** accumulation, **k<sub>sn</sub> of every reach** |
-| | **Fluvial Toolbox** | Longitudinal profile, SL and SL/K, **χ-plot**, knickpoints (BIC segmentation), k<sub>sn</sub> continuous and per segment, **χ–z line per segment**, **best concavity θ**, Hack equilibrium profile |
+| | **Fluvial Toolbox** | Longitudinal profile, SL and SL/K, **χ-plot**, knickpoints (BIC segmentation), k<sub>sn</sub> continuous and per segment, **χ–z line per segment**, **best concavity θ**, **every channel of the basin in χ–z**, **slope–area law and channel-initiation area**, **Monte Carlo 95 % intervals** (k<sub>sn</sub>, θ, knickpoints), Hack equilibrium profile |
 | | **Normalized Channel Profile** | Normalised profiles, concavity and comparison between rivers |
 | | **Mountain-Front Sinuosity** | S<sub>mf</sub> with automatic front detection and Iat classes |
 | **Morphometry** | **Morphometric Indices** | **60 published indices** (shape, relief, hypsometry, Horton–Strahler, SL, k<sub>sn</sub>, χ, AF, T, V<sub>f</sub>, TWI…) with their classifications, units and references; results window with table, maps and charts |
-| **Synthesis** | **Relative Active Tectonics (Iat)** | El Hamdouni et al. (2008) from classified indices, class map and component chart |
+| **Synthesis** | **Relative Active Tectonics (Iat)** | El Hamdouni et al. (2008) from classified indices, class map and component chart, **95 % interval and probability of each class** per basin |
 | | **AHP Weighting** | Saaty pairwise matrix, consistency ratio, **weight sensitivity** (±10 %, ±20 %) |
 | | **Composite Index** | Mean, weighted mean, min, max or first principal component of rescaled indices |
 | | **Statistics & Machine Learning** | PCA, k-means, hierarchical clustering, DBSCAN, t-SNE / UMAP, Isolation Forest, LOF |
 | **Structural** | **Three-Point Dip & Outcrop** | Dip / dip direction of a bed or fault from ≥ 3 points, RMS fit, **predicted outcrop trace** |
 | | **Rose Diagram** | Strike and dip-direction rose diagrams, axial statistics |
 | | **Geological Digitizer** | Topological tools to digitise geological maps |
+| **Reproducibility** | **Methods, recipe and references** | Methods paragraph, references, BibTeX and JSON recipe written from the runs of the session; Processing algorithms for scripts and models |
 | **3D** | **3D Explorer** | Realistic terrain (cast shadows, sky light, haze), natural land cover, **any layer draped with its QGIS style**, draped vectors, **hover probe linked to the map**, PNG / STL / HTML export |
 
 ## Gallery
@@ -260,6 +261,8 @@ tests on real data.
   thread-safely.
 - QGIS tests (`tests/qgis`, skipped without QGIS) check the Processing algorithms against
   hand-computed Iat values.
+- Monte Carlo modules are checked against analytic results (no-error draws equal the reference,
+  class probabilities equal those of the normal distribution) and are reproducible with a seed.
 - Checked on real data in projected and geographic CRS (Copernicus DEM, HydroBASINS, HydroRIVERS).
 - Continuous integration: every push and pull request runs the tests (Python 3.9 and 3.12) and
   checks `metadata.txt`; a `v*` tag builds `RockMorph.zip` and attaches it to a GitHub release.

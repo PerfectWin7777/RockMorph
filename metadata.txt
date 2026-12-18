@@ -1,11 +1,11 @@
 [general]
 name=RockMorph
 qgisMinimumVersion=3.36
-description=Geomorphology workstation: terrain, hydrology, river profiles (chi, ksn), 60 morphometric indices, Iat/AHP, swath profiles, three-point dip and 3D
-version=0.3.0
+description=Geomorphology workstation: terrain, hydrology, river profiles (chi, ksn, slope-area), 60 morphometric indices, Iat/AHP with uncertainty, swath profiles, three-point dip and 3D
+version=0.4.0
 author=Tony Winter
 email=wintertony7777@gmail.com
-about=RockMorph turns QGIS into a complete geomorphology workstation, from the DEM to the publication figure. Terrain: slope, curvatures, yearly insolation, Swiss and multidirectional shading, openness, sky-view factor, local dominance, multi-scale topographic position, valley bottoms, landform classes and geomorphons. Hydrology: sink filling, stream burning, Strahler/Horton/Shreve networks, HAND, MFD and D-infinity accumulation, watershed subdivision. Rivers: longitudinal profiles, SL index, chi-plots with knickpoints, ksn per segment and over the whole network, best concavity, normalised channel profiles. Tectonic geomorphology: 60 published morphometric indices with their classifications and references, mountain-front sinuosity, the relative active tectonics index Iat (El Hamdouni et al., 2008), AHP weighting with sensitivity analysis, composite indices, PCA, clustering and outlier detection. Profiles: topographic, serial cross-sections and swath profiles linked to the map, in 2D and 3D. Structural geology: rose diagrams, three-point dip with predicted outcrop traces, geological map digitizer. 3D: realistic terrain with cast shadows, draped maps with their QGIS style and a hover probe linked to the map. Every result is a QGIS layer or an interactive chart exportable to PNG, SVG, CSV and GeoPackage, and every method cites its source. Charts use Qt WebEngine (Plotly, three.js); GRASS, scikit-learn and umap-learn are optional. Free software under the GNU GPL v2 or later, like QGIS. Contact: wintertony7777@gmail.com (professional), wintertony410@gmail.com (personal).
+about=RockMorph turns QGIS into a complete geomorphology workstation, from the DEM to the publication figure. Terrain: slope, curvatures, yearly insolation, Swiss and multidirectional shading, openness, sky-view factor, local dominance, multi-scale topographic position, valley bottoms, landform classes and geomorphons. Hydrology: sink filling, stream burning, Strahler/Horton/Shreve networks, HAND, MFD and D-infinity accumulation, watershed subdivision. Rivers: longitudinal profiles, SL index, chi-plots with knickpoints, ksn per segment and over the whole network, best concavity, normalised channel profiles. Tectonic geomorphology: 60 published morphometric indices with their classifications and references, mountain-front sinuosity, the relative active tectonics index Iat (El Hamdouni et al., 2008), AHP weighting with sensitivity analysis, composite indices, PCA, clustering and outlier detection. Profiles: topographic, serial cross-sections and swath profiles linked to the map, in 2D and 3D. Structural geology: rose diagrams, three-point dip with predicted outcrop traces, geological map digitizer. 3D: realistic terrain with cast shadows, draped maps with their QGIS style and a hover probe linked to the map. Uncertainty: Monte Carlo 95 % intervals of segment ksn, best concavity and knickpoint positions under a correlated DEM error, and class probabilities of the Iat. Every result is a QGIS layer or an interactive chart exportable to PNG, SVG, CSV and GeoPackage, and every method cites its source. The main tools are also Processing algorithms for scripts and models, and every run is recorded so that RockMorph writes the Methods paragraph, the references in BibTeX and a JSON recipe of the analysis. Charts use Qt WebEngine (Plotly, three.js); GRASS, scikit-learn and umap-learn are optional. Free software under the GNU GPL v2 or later, like QGIS. Contact: wintertony7777@gmail.com (professional), wintertony410@gmail.com (personal).
 tracker=https://github.com/PerfectWin7777/RockMorph/issues
 repository=https://github.com/PerfectWin7777/RockMorph.git
 homepage=https://github.com/PerfectWin7777/RockMorph
@@ -15,7 +15,15 @@ icon=icon.png
 experimental=True
 deprecated=False
 hasProcessingProvider=yes
-changelog=0.3.0
+changelog=0.4.0
+    - Monte Carlo uncertainty: 95 % intervals of segment ksn and best concavity, support and position interval of each knickpoint, under a Gaussian DEM error correlated along the channel
+    - Iat: 95 % interval, probability of each class and class stability per basin, with a chart
+    - Fluvial: every channel of the basin in the chi-plot; slope-area relation with the proposed channel-initiation area
+    - Swath: transverse hypsometric index THi and THi*, projected section of channels and points
+    - Processing provider: morphometric indices, Iat, river profiles, swath profile and Methods export in the toolbox
+    - Methods paragraph, references, BibTeX and JSON recipe written from the runs of the session
+    - Tests run on every push to dev
+    0.3.0
     - Terrain Derivatives: curvatures, yearly insolation, Swiss hillshade, multi-scale DEV, valley bottoms (MRVBF), Iwahashi-Pike landforms, geomorphons
     - HydroFlow: stream burning, HAND, MFD and D-infinity accumulation, reach ksn of the whole network
     - Fluvial: best concavity (max chi-z R2), chi-z line per segment
