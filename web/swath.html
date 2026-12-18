@@ -220,7 +220,11 @@
 
             // --- 2. SECONDARY METRICS (BOTTOM PANEL) ---
             const hasRelief = !!(data.relief && data.relief.length);
-            const hasHyps = !!(data.hyps && data.hyps.length);
+            // The engine sends the index chosen in the panel (HI, THi or THi*);
+            // older payloads only carry the raw HI.
+            const hypsSeries = data.hyps_display || data.hyps;
+            const hypsLabel = data.hyps_label || 'HI';
+            const hasHyps = !!(hypsSeries && hypsSeries.length);
             const hasSecondary = hasRelief || hasHyps;
             // xaxis.showline must be false when a secondary panel exists —
             // yaxis2 already closes the bottom of the subplot visually.
@@ -243,13 +247,13 @@
             if (hasHyps) {
                 const styleHyps = getStyle('hyps', '#8e44ad');
                 traces.push({
-                    x: data.distances, y: data.hyps,
-                    name: 'Hypsometry', type: 'scatter', mode: 'lines',
+                    x: data.distances, y: hypsSeries,
+                    name: hypsLabel, type: 'scatter', mode: 'lines',
                     line: styleHyps.line, xaxis: 'x',
                     yaxis: hasRelief ? 'y3' : 'y2',
                     fill: styleHyps.fillEnabled ? 'tozeroy' : 'none',
                     fillcolor: styleHyps.fillcolor,
-                    hovertemplate: 'THI: %{y:.3f}<extra></extra>',
+                    hovertemplate: hypsLabel + ': %{y:.3f}<extra></extra>',
                 });
             }
 
@@ -293,7 +297,7 @@
 
                 // Relief / Secondary Axis
                 yaxis2: {
-                    title: { text: hasRelief ? 'Relief (m)' : 'THI', standoff: 20 , font: { family: 'Times New Roman', size: 13 } },
+                    title: { text: hasRelief ? 'Relief (m)' : hypsLabel, standoff: 20 , font: { family: 'Times New Roman', size: 13 } },
                     domain: [0, 0.25],
                     anchor: 'x',
                     automargin: true,
@@ -310,11 +314,13 @@
                 
                 // Hypsometry Overlay (Right)
                 yaxis3: {
-                    title: { text: 'THI', standoff: 20, font: { family: 'Times New Roman', size: 13 } },
+                    title: { text: hypsLabel, standoff: 20, font: { family: 'Times New Roman', size: 13 } },
                     domain: [0, 0.25],
                     overlaying: 'y2',
                     side: 'right',
-                    range: [0, 1],
+                    // HI and THi stay within 0-1; THi* can leave it when HI
+                    // is below 0.2 or above 0.8, so its axis follows the data.
+                    range: hypsLabel === 'THi*' ? undefined : [0, 1],
                     // anchor: 'x',
                     automargin: true,
                     visible: hasHyps && hasRelief,

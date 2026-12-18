@@ -21,6 +21,7 @@ from qgis.core import ( # type: ignore
 )
 from qgis.PyQt.QtCore import QCoreApplication # type: ignore
 from .raster import RasterReader
+from .indices.profiles import transverse_hypsometric_index
 
 
 def tr(message):
@@ -110,7 +111,9 @@ class SwathSampler:
             q1         : list[float] | None
             q3         : list[float] | None
             relief     : list[float] | None
-            hyps       : list[float] | None
+            hyps       : list[float] | None  — HI of each transversal
+            thi        : list[float] | None  — THi (relief-weighted HI)
+            thi_star   : list[float] | None  — THi* (enhanced THi)
             total_length_m : float
             width_m    : float
             n_stations : int
@@ -140,6 +143,8 @@ class SwathSampler:
             "q3":             self._clean(results["q3"]) if self.compute_q else None,
             "relief":         self._clean(results["relief"]) if self.compute_relief else None,
             "hyps":           self._clean(results["hyps"]) if self.compute_hyps else None,
+            "thi":            self._clean(results["thi"]) if self.compute_hyps else None,
+            "thi_star":       self._clean(results["thi_star"]) if self.compute_hyps else None,
             "total_length_m": round(distances[-1], 2) if distances else 0.0,
             "width_m":        self.width_m,
             "n_stations":     self.n_stations,
@@ -342,6 +347,14 @@ class SwathSampler:
                 self.progress_callback(percent, tr(f"Sampling station {i}/{n}..."))
 
 
+        thi = thi_star = None
+        if self.compute_hyps:
+            # THi and THi* weight each station's HI by its relief relative to
+            # the highest relief of the swath (Pérez-Peña et al., 2017).
+            station_relief = [hi - lo for hi, lo in zip(maxs, mins)]
+            thi = transverse_hypsometric_index(hypss, station_relief)
+            thi_star = transverse_hypsometric_index(hypss, station_relief, enhanced=True)
+
         return {
             "mean":   means,
             "min":    mins,
@@ -350,6 +363,8 @@ class SwathSampler:
             "q3":     q3s    if self.compute_q      else None,
             "relief": reliefs if self.compute_relief else None,
             "hyps":   hypss   if self.compute_hyps  else None,
+            "thi":      thi,
+            "thi_star": thi_star,
         }
 
     # ------------------------------------------------------------------

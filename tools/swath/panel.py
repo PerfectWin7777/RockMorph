@@ -174,6 +174,27 @@ class SwathPanel(BasePanel):
         ))
         options_layout.addWidget(self.hyps_check)
 
+        # Which transverse index the second subplot draws. THi weights each
+        # station's HI by its relief, THi* also rescales HI (Pérez-Peña et
+        # al., 2017, Computers & Geosciences 104, 135-150).
+        hyps_index_layout = QFormLayout()
+        self.hyps_index_combo = QComboBox()
+        self.hyps_index_combo.addItem(tr("THi (relief-weighted)"), "thi")
+        self.hyps_index_combo.addItem(tr("THi* (enhanced)"), "thi_star")
+        self.hyps_index_combo.addItem(tr("HI (raw)"), "hyps")
+        self.hyps_index_combo.setToolTip(tr(
+            "HI = (mean - min) / (max - min) of each transversal.\n"
+            "THi weights HI by the station relief: w = 0.2 ln(relief / max relief) + 1.\n"
+            "THi* first rescales HI to (HI - 0.2) / 0.6.\n"
+            "Pérez-Peña et al. (2017), doi:10.1016/j.cageo.2016.08.008"
+        ))
+        self.hyps_index_combo.setEnabled(False)
+        self.hyps_check.stateChanged.connect(
+            lambda state: self.hyps_index_combo.setEnabled(state == Qt.Checked)
+        )
+        hyps_index_layout.addRow(tr("Hypsometric index:"), self.hyps_index_combo)
+        options_layout.addLayout(hyps_index_layout)
+
         
         self.reorient_check = QCheckBox(tr("Force High-to-Low orientation"))
         self.reorient_check.setToolTip(tr(
@@ -207,7 +228,7 @@ class SwathPanel(BasePanel):
             ("q1",     "Q1"),
             ("q3",     "Q3"),
             ("relief", "Relief"),
-            ("hyps",   "Hypsometry"),
+            ("hyps",   "Hypsometric index"),
         ], 
         self._apply_styles,
         self._inner
@@ -300,6 +321,7 @@ class SwathPanel(BasePanel):
             "compute_q":      self.q_check.isChecked(),
             "compute_relief": self.relief_check.isChecked(),
             "compute_hyps":   self.hyps_check.isChecked(),
+            "hyps_index":     self.hyps_index_combo.currentData(),
             "feature_id":     self.feature_combo.currentData(),
         }
 
@@ -655,7 +677,9 @@ class SwathPanel(BasePanel):
         if self._last_data and self._last_data.get("relief"):
             headers.append("relief")
         if self._last_data and self._last_data.get("hyps"):
-            headers.append("hypsomtry")
+            # The three transverse indices go out together, so the table
+            # does not depend on which one the chart shows.
+            headers += ["hyps", "thi", "thi_star"]
         return headers
 
     def _build_csv_rows(self) -> list:
@@ -677,7 +701,9 @@ class SwathPanel(BasePanel):
             if "relief" in headers:
                 row["relief"] = data["relief"][i]
             if "hyps" in headers:
-                row["hyps"] = data["hyps"][i]
+                for key in ("hyps", "thi", "thi_star"):
+                    values = data.get(key)
+                    row[key] = values[i] if values else None
             rows.append(row)
         return rows
 

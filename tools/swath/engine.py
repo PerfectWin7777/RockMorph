@@ -18,6 +18,11 @@ from ...core.utils import smooth_with_gaps, reorient_profile_high_to_low
 import math
 import numpy as np # type: ignore
 
+# Transverse indices the secondary panel can show (key of the data dict ->
+# axis label).
+HYPS_INDEX_LABELS = {"hyps": "HI", "thi": "THi", "thi_star": "THi*"}
+
+
 def tr(message):
     return QCoreApplication.translate("RockMorph", message)
 
@@ -156,6 +161,7 @@ class SwathEngine(BaseEngine):
                     "mean": data["mean"], "min": data["min"], "max": data["max"],
                     "q1": data.get("q1"), "q3": data.get("q3"),
                     "relief": data.get("relief"), "hyps": data.get("hyps"),
+                    "thi": data.get("thi"), "thi_star": data.get("thi_star"),
                     # Station positions follow the reversed profile, so the
                     # map marker stays on the right side of the line.
                     "station_x": data.get("station_x"), "station_y": data.get("station_y"),
@@ -170,7 +176,7 @@ class SwathEngine(BaseEngine):
             
             if smooth_win >= 3:
                 # apply smoothing to all profiles that exist in the data dict
-                keys_to_smooth = ["mean", "min", "max", "q1", "q3", "relief", "hyps"]
+                keys_to_smooth = ["mean", "min", "max", "q1", "q3", "relief", "hyps", "thi", "thi_star"]
                 
                 for key in keys_to_smooth:
                     if data.get(key) is not None:
@@ -194,6 +200,15 @@ class SwathEngine(BaseEngine):
 
         except Exception as e:
             raise RuntimeError(tr(f"Swath sampling failed: {e}"))
+
+        # The secondary panel shows one transverse index: the raw HI of each
+        # transversal, THi or THi* (Pérez-Peña et al., 2017).
+        hyps_index = kwargs.get("hyps_index", "thi")
+        if hyps_index not in HYPS_INDEX_LABELS:
+            hyps_index = "thi"
+        data["hyps_index"] = hyps_index
+        data["hyps_label"] = HYPS_INDEX_LABELS[hyps_index]
+        data["hyps_display"] = data.get(hyps_index)
 
         # Step 3 — Enrich with metadata
         data["dem_name"]           = dem_layer.name()

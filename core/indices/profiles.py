@@ -11,7 +11,9 @@ quantities behind the profile-based indices:
 * ``chi_coordinate``      chi transform (Perron & Royden, 2013);
 * ``analyze_cross_profile`` valley floor width and divide heights for the
   Vf ratio (Bull & McFadden, 1977), ported from GSV-Studio;
-* ``bilinear_sample``     raster sampling at arbitrary points.
+* ``bilinear_sample``     raster sampling at arbitrary points;
+* ``transverse_hypsometric_index`` THi and THi* of swath profiles
+  (Pérez-Peña et al., 2017).
 
 All profiles follow the context convention: ordered SOURCE -> OUTLET, with
 ``distance`` measured from the source.
@@ -544,3 +546,73 @@ def segment_breakpoints(x: np.ndarray, y: np.ndarray, max_breaks: int,
     for rank, item in enumerate(sorted(breaks, key=lambda b: -b["gain"]), start=1):
         item["rank"] = rank
     return sorted(breaks, key=lambda b: b["index"])
+
+
+# ---------------------------------------------------------------------------
+# Swath profiles: transverse hypsometry
+# ---------------------------------------------------------------------------
+
+# Coefficient of the relief weight of Pérez-Peña et al. (2017). With it the
+# weight 0.2 * ln(relief / max relief) + 1 falls to zero for a relief of
+# max * e^-5 (0.7 % of the highest relief of the swath).
+THI_WEIGHT_SLOPE = 0.2
+# Rescaling of the enhanced index THi*: hypsometric integrals of real
+# transversals mostly lie in [0.2, 0.8], which is stretched to [0, 1].
+THI_STAR_OFFSET = 0.2
+THI_STAR_SPAN = 0.6
+
+
+def transverse_hypsometric_index(hypsometry, relief, enhanced: bool = False) -> np.ndarray:
+    """Transverse hypsometric index THi (or THi*) of each swath station.
+
+    Pérez-Peña, J. V., Al-Awabdeh, M., Azañón, J. M., Galve, J. P.,
+    Booth-Rea, G., Notti, D. (2017). SwathProfiler and NProfiler: two new
+    ArcGIS add-ins for the automatic extraction of swath and normalized
+    river profiles. Computers & Geosciences 104, 135-150.
+    doi:10.1016/j.cageo.2016.08.008
+
+    For each transversal, HI = (mean - min) / (max - min) is weighted by its
+    relief so that stations of low relief, whose HI is noise, move towards
+    0.5 (no signal)::
+
+        w   = 0.2 * ln(relief / max relief of the swath) + 1
+        THi = (HI - 0.5) * w + 0.5
+
+    THi* applies the same weight to the rescaled HI* = (HI - 0.2) / 0.6.
+    Values above 0.5 mark convex transversals (preserved, uplifted
+    surfaces), values below 0.5 concave ones (incised relief).
+
+    The published weight turns negative below max * e^-5, which would flip
+    the sign of the signal; it is clipped to zero there (the station reads
+    0.5). This is the only departure from the published equation.
+
+    Parameters
+    ----------
+    hypsometry : sequence of float or None
+        HI of each station (dimensionless, 0-1); None or NaN = no data.
+    relief : sequence of float or None
+        max - min of each transversal (metres; any unit, only ratios count).
+    enhanced : bool
+        True for THi*, False for THi.
+
+    Returns
+    -------
+    numpy.ndarray of float, NaN where HI or relief is missing, and
+    everywhere when the swath has no positive relief.
+    """
+    hi = np.array([np.nan if v is None else float(v) for v in hypsometry], dtype=float)
+    rel = np.array([np.nan if v is None else float(v) for v in relief], dtype=float)
+    if hi.shape != rel.shape:
+        raise ValueError("hypsometry and relief must have the same length")
+    positive = np.isfinite(rel) & (rel > 0.0)
+    if not positive.any():
+        return np.full(hi.shape, np.nan)
+    max_relief = float(np.max(rel[positive]))
+    if enhanced:
+        hi = (hi - THI_STAR_OFFSET) / THI_STAR_SPAN
+    weight = np.zeros_like(rel)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        weight[positive] = THI_WEIGHT_SLOPE * np.log(rel[positive] / max_relief) + 1.0
+    weight = np.clip(weight, 0.0, 1.0)
+    weight[~np.isfinite(rel)] = np.nan
+    return (hi - 0.5) * weight + 0.5

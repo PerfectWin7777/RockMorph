@@ -520,6 +520,47 @@ deliberately left out.
   Chromium/WebGL (basin limits follow the ridges) and the probe Z within
   2 m of the DEM; all 18 tools load.
 
+## 6e. Functions for the Bafia article (Dec. 2026)
+
+Functions added for a methods article built on RockMorph (study area: Bafia,
+Cameroon). Each item is listed here when it is finished and tested.
+
+### Transverse hypsometric index THi and THi* (swath profiles)
+
+The swath panel already drew the raw HI = (mean − min)/(max − min) of each
+transversal, but labelled it "THI". THi is a different quantity: Pérez-Peña
+et al. (2017, *Computers & Geosciences* 104, 135–150,
+doi:10.1016/j.cageo.2016.08.008) weight HI by the relief of the station so
+that low-relief transversals, whose HI is noise, move towards 0.5:
+
+    w   = 0.2 · ln(relief / max relief of the swath) + 1
+    THi = (HI − 0.5) · w + 0.5
+    THi* : same weight applied to HI* = (HI − 0.2) / 0.6
+
+* `core/indices/profiles.py::transverse_hypsometric_index` computes both
+  from the per-station HI and relief (the formula was implemented from the
+  paper, not taken from the authors' GPL code).
+* `core/sampling.py` returns `thi` and `thi_star` with `hyps`; the engine
+  reorients and smooths them like the other profiles.
+* The panel has a "Hypsometric index" selector (THi by default, THi*, raw
+  HI); the chart label and hover follow the choice, and the THi* axis is no
+  longer forced to 0–1 because HI* leaves that range when HI < 0.2 or > 0.8.
+* The CSV export wrote the header `hypsomtry` over a column filled under the
+  key `hyps`, so the column stayed empty; it now writes `hyps`, `thi` and
+  `thi_star` together.
+
+**Departure from the paper.** The published weight becomes negative when the
+relief is below max·e⁻⁵ (0.7 % of the highest relief), which would invert the
+signal; it is clipped to 0 there (the station reads 0.5) and capped at 1.
+
+**Tests.** `tests/indices/test_swath_hypsometry.py` (full-relief station:
+THi = HI; relief = max/e gives w = 0.8; THi* rescale; flat and missing
+stations; all-zero relief). Headless QGIS on a synthetic ridge whose relief
+grows from 63 m to 487 m with a convex cross-section (HI = 0.742 everywhere):
+THi goes from 0.643 (w = 0.59, relief ratio 0.13) to 0.741, THi* reaches
+0.901 = (0.742 − 0.2)/0.6 at full relief; the chart and the CSV export were
+checked in Qt WebEngine and on the panel.
+
 ## 7. Points to decide
 
 1. D-S1/D-S2: SL reach 200 m and 300/500 classes by default (vs GSV 100/300).
